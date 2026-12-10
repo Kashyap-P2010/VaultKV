@@ -1,0 +1,11 @@
+{
+  "name": "vaultkv",
+  "version": "0.1.0",
+  "description": "Embedded LSM-tree key-value storage engine with WAL, SSTables, and MVCC transactions",
+  "type": "module",
+  "main": "./src/store.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "license": "MIT"
+}
