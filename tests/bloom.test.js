@@ -19,3 +19,10 @@ test('bloom filter reports zero false negatives and round-trips bytes', () => {
   }
   assert.ok(fps < 40);
 });
+
+test('bloom handles utf8 strings identically to buffers', () => {
+  const bf = new BloomFilter(64, 0.01);
+  bf.add('clé-α');
+  assert.equal(bf.mightContain(Buffer.from('clé-α', 'utf8')), true);
+  assert.equal(bf.mightContain('clé-α'), true);
+});

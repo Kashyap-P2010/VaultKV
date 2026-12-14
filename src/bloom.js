@@ -22,7 +22,8 @@ export class BloomFilter {
   }
 
   add(key) {
-    const [h1, h2] = hashPair(key);
+    const buf = Buffer.isBuffer(key) ? key : Buffer.from(String(key), 'utf8');
+    const [h1, h2] = hashPair(buf);
     for (let i = 0; i < this.k; i++) {
       const idx = ((h1 + Math.imul(i, h2)) >>> 0) % this.bitCount;
       this.bytes[idx >>> 3] |= (1 << (idx & 7));
@@ -30,7 +31,8 @@ export class BloomFilter {
   }
 
   mightContain(key) {
-    const [h1, h2] = hashPair(key);
+    const buf = Buffer.isBuffer(key) ? key : Buffer.from(String(key), 'utf8');
+    const [h1, h2] = hashPair(buf);
     for (let i = 0; i < this.k; i++) {
       const idx = ((h1 + Math.imul(i, h2)) >>> 0) % this.bitCount;
       if ((this.bytes[idx >>> 3] & (1 << (idx & 7))) === 0) {
