@@ -47,10 +47,11 @@ export class MemTable {
     const cand = cur.next[0];
     if (cand && Buffer.compare(cand.key, k) === 0) {
       if (seq >= cand.seq) {
+        const prevLen = cand.val.length;
         cand.val = v;
         cand.seq = seq;
         cand.deleted = deleted;
-        this.byteSize += v.length;
+        this.byteSize += (v.length - prevLen);
       }
       return;
 // todo: pool skip node arrays if GC pressure shows up under bulk ingest
