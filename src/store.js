@@ -1,15 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { VaultError } from './errors.js';
-import { WriteAheadLog } from './wal.js';
+import { WriteAheadLog, OP_PUT, OP_DEL } from './wal.js';
 
 
 export class VaultStore {
   constructor(dir, opts = {}) {
     if (!dir) throw new VaultError('Storage directory is required', 'ERR_INVALID_ARG');
     this.dir = dir;
-    this.snapPath = path.join(dir, opts.fileName || 'kv.db.json');
-    this.wal = new WriteAheadLog(path.join(dir, 'kv.wal.log'), opts);
+    this.wal = new WriteAheadLog(path.join(dir, '000001.wal'), opts);
     this.data = new Map();
     this._opened = false;
   }
@@ -17,21 +16,13 @@ export class VaultStore {
 
   open() {
     fs.mkdirSync(this.dir, { recursive: true });
-    if (fs.existsSync(this.snapPath)) {
-      const raw = fs.readFileSync(this.snapPath, 'utf8').trim();
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        for (const [k, v] of Object.entries(parsed)) {
-          this.data.set(k, v);
-        }
-      }
-    }
     this.wal.open();
     try {
       const ops = this.wal.replay();
       for (const rec of ops) {
-        if (rec.op === 'PUT') this.data.set(rec.key, rec.value);
-        else if (rec.op === 'DEL') this.data.delete(rec.key);
+        const k = rec.key.toString('utf8');
+        if (rec.op === OP_PUT) this.data.set(k, Buffer.from(rec.val));
+        else if (rec.op === OP_DEL) this.data.delete(k);
       }
     } catch (err) {
       this.wal.close();
@@ -44,33 +35,27 @@ export class VaultStore {
   set(key, value) {
     if (!this._opened) throw new VaultError('Store is not open', 'ERR_CLOSED');
     const k = String(key);
-    const str = typeof value === 'string' ? value : JSON.stringify(value);
-    this.wal.appendPut(k, str);
-    this.data.set(k, value);
+    const buf = Buffer.isBuffer(value) ? Buffer.from(value) : Buffer.from(String(value), 'utf8');
+    this.wal.appendPut(k, buf);
+    this.data.set(k, buf);
     return true;
   }
 
-
-  get(key) {
+  get(key, asString = true) {
     if (!this._opened) throw new VaultError('Store is not open', 'ERR_CLOSED');
     const k = String(key);
-    return this.data.has(k) ? this.data.get(k) : null;
+    const val = this.data.get(k);
+    if (!val) return null;
+    return asString ? val.toString('utf8') : Buffer.from(val);
   }
 
   del(key) {
     if (!this._opened) throw new VaultError('Store is not open', 'ERR_CLOSED');
     const k = String(key);
-    const existed = this.data.has(k);
-    if (!existed) return false;
+    if (!this.data.has(k)) return false;
     this.wal.appendDel(k);
     this.data.delete(k);
     return true;
-  }
-
-  checkpoint() {
-    const obj = Object.fromEntries(this.data.entries());
-    fs.writeFileSync(this.snapPath, JSON.stringify(obj), 'utf8');
-    this.wal.reset();
   }
 
   keys() {
