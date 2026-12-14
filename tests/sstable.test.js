@@ -28,21 +28,21 @@ test('sstable builds sparse index and reads back sorted keys', () => {
   }
 });
 
-test('sstable reader honors sparse bounds and tombstone boundaries accurately', () => {
-  const sstSandboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-sst-edge-'));
+test('sstable distinguishes empty string value from deleted tombstone', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-sst2-'));
   try {
-    const tablePath = path.join(sstSandboxDir, '000002.sst');
-    const tableWriter = new SSTableBuilder(tablePath, { indexStride: 2 });
-    tableWriter.add({ key: Buffer.from('acct:alpha'), val: Buffer.from('north'), seq: 10, deleted: false });
-    tableWriter.add({ key: Buffer.from('acct:beta'), val: Buffer.alloc(0), seq: 11, deleted: true });
-    tableWriter.add({ key: Buffer.from('acct:gamma'), val: Buffer.from('south'), seq: 12, deleted: false });
-    const tableFooterMeta = tableWriter.finish();
-    assert.ok(tableFooterMeta.sizeBytes > 24);
-    const tableReader = new SSTableReader(tablePath).open();
-    assert.equal(tableReader.get('acct:alpha').val.toString(), 'north');
-    assert.equal(tableReader.get('acct:beta').deleted, true);
-    assert.equal(tableReader.get('acct:omega'), null);
+    const fp = path.join(dir, '000002.sst');
+    const b = new SSTableBuilder(fp, { indexStride: 4 });
+    b.add({ key: Buffer.from('empty'), val: Buffer.alloc(0), seq: 1, deleted: false });
+    b.add({ key: Buffer.from('gone'), val: Buffer.alloc(0), seq: 2, deleted: true });
+    b.finish();
+
+    const r = new SSTableReader(fp).open();
+    const e = r.get('empty');
+    assert.equal(e.deleted, false);
+    assert.equal(e.val.length, 0);
+    assert.equal(r.get('gone').deleted, true);
   } finally {
-    fs.rmSync(sstSandboxDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
