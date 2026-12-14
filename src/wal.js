@@ -51,8 +51,8 @@ export class WriteAheadLog {
     return this._writeFrame(OP_DEL, k, Buffer.alloc(0));
   }
 
-  replay() {
-    if (!fs.existsSync(this.filePath)) return [];
+  replayWithStats() {
+    if (!fs.existsSync(this.filePath)) return { records: [], truncatedBytes: 0 };
     const buf = fs.readFileSync(this.filePath);
     const out = [];
     let pos = 0;
@@ -90,14 +90,19 @@ export class WriteAheadLog {
       validEnd = frameEnd;
     }
 
-    if (validEnd < buf.length && this.fd !== null) {
+    const truncatedBytes = buf.length - validEnd;
+    if (truncatedBytes > 0 && this.fd !== null) {
       fs.closeSync(this.fd);
       this.fd = null;
       fs.truncateSync(this.filePath, validEnd);
       this.fd = fs.openSync(this.filePath, 'a+');
       this.bytesWritten = validEnd;
     }
-    return out;
+    return { records: out, truncatedBytes };
+  }
+
+  replay() {
+    return this.replayWithStats().records;
   }
 
   reset() {

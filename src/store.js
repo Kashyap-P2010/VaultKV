@@ -12,6 +12,7 @@ export class VaultStore {
     this.wal = new WriteAheadLog(path.join(dir, '000001.wal'), opts);
     this.mem = new MemTable();
     this.seq = 0;
+    this.repairedBytes = 0;
     this._opened = false;
   }
 
@@ -20,8 +21,9 @@ export class VaultStore {
     fs.mkdirSync(this.dir, { recursive: true });
     this.wal.open();
     try {
-      const ops = this.wal.replay();
-      for (const rec of ops) {
+      const { records, truncatedBytes } = this.wal.replayWithStats();
+      this.repairedBytes = truncatedBytes;
+      for (const rec of records) {
         this.seq += 1;
         if (rec.op === OP_PUT) this.mem.put(rec.key, rec.val, this.seq);
         else if (rec.op === OP_DEL) this.mem.del(rec.key, this.seq);
@@ -60,6 +62,16 @@ export class VaultStore {
     this.seq += 1;
     this.mem.del(k, this.seq);
     return true;
+  }
+
+  stats() {
+    return {
+      seq: this.seq,
+      memBytes: this.mem.byteSize,
+      memCount: this.mem.count,
+      walBytes: this.wal.bytesWritten,
+      repairedBytes: this.repairedBytes
+    };
   }
 
   keys() {
