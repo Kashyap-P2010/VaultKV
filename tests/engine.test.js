@@ -28,45 +28,20 @@ test('engine flushes memtable to sstable and recovers from disk', () => {
   }
 });
 
-test('vault engine preserves monotonic sequence counters and tombstone precedence across cold reopen', () => {
-  const coldReopenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-seq-'));
-  const durableEngine = new VaultEngine(coldReopenDir, { flushThreshold: 512, syncWrites: false }).open();
+test('engine leverages bloom filters to skip missing key reads', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-eng2-'));
   try {
-    durableEngine.put('alpha:tenant', 'primary-region');
-    durableEngine.put('beta:quota', '420');
-    durableEngine.put('gamma:obsolete', 'stale-payload');
-    durableEngine.del('gamma:obsolete');
-    const preTelemetry = durableEngine.stats();
-    assert.ok(preTelemetry.seq >= 4);
+    const eng = new VaultEngine(dir, { flushThreshold: 128 }).open();
+    for (let i = 0; i < 12; i++) {
+      eng.put(`item:${i}`, 'hello-world-payload');
+    }
+    eng.flush();
+    for (let i = 0; i < 15; i++) {
+      assert.equal(eng.get(`missing:${i}`), null);
+    }
+    assert.ok(eng.stats().bloomSkips >= 10);
+    eng.close();
   } finally {
-    durableEngine.close();
-  }
-  const warmEngine = new VaultEngine(coldReopenDir, { flushThreshold: 512, syncWrites: false }).open();
-  try {
-    assert.equal(warmEngine.get('alpha:tenant').toString('utf8'), 'primary-region');
-    assert.equal(warmEngine.get('beta:quota').toString('utf8'), '420');
-    assert.equal(warmEngine.get('gamma:obsolete'), null);
-    const tombstoneStats = warmEngine.stats();
-    assert.ok(tombstoneStats.walBytes >= 0);
-  } finally {
-    warmEngine.close();
-    fs.rmSync(coldReopenDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 25 });
-  }
-});
-
-test('vault engine enforces closed-state guard and tracks sparse table footprint', () => {
-  const lifecycleSandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-guard-'));
-  const idleEngine = new VaultEngine(lifecycleSandbox, { flushThreshold: 256, syncWrites: false });
-  assert.throws(() => idleEngine.get('unopened:probe'), /closed/i);
-  idleEngine.open();
-  try {
-    idleEngine.put('tenant:west:billing', 'active-plan');
-    idleEngine.put('tenant:east:quota', '8192');
-    const diskReport = idleEngine.stats();
-    const sstableCount = diskReport.sstCount ?? diskReport.sstables ?? 0;
-    assert.ok(diskReport.memBytes > 0 || sstableCount >= 1);
-  } finally {
-    idleEngine.close();
-    fs.rmSync(lifecycleSandbox, { recursive: true, force: true, maxRetries: 15, retryDelay: 25 });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });

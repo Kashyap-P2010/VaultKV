@@ -19,6 +19,8 @@ export class VaultEngine {
     this.nextSstId = 1;
     this.walSeq = 1;
     this.seq = 0;
+    this.bloomSkips = 0;
+    this.bloomFpr = opts.bloomFpr || 0.01;
     this._opened = false;
   }
 
@@ -97,7 +99,12 @@ export class VaultEngine {
     if (memHit) return memHit.deleted ? null : memHit.val;
 
     for (let i = this.sstables.length - 1; i >= 0; i--) {
-      const hit = this.sstables[i].reader.get(k);
+      const rd = this.sstables[i].reader;
+      if (rd.bloom && !rd.bloom.mightContain(k)) {
+        this.bloomSkips += 1;
+        continue;
+      }
+      const hit = rd.get(k);
       if (hit) return hit.deleted ? null : hit.val;
     }
     return null;
@@ -107,7 +114,7 @@ export class VaultEngine {
     if (this.mem.count === 0) return null;
     const id = this.nextSstId++;
     const filePath = this._sstPath(id);
-    const builder = new SSTableBuilder(filePath);
+    const builder = new SSTableBuilder(filePath, { bloomFpr: this.bloomFpr });
     for (const e of this.mem.entries()) {
       builder.add(e);
     }
@@ -132,7 +139,8 @@ export class VaultEngine {
       memCount: this.mem.count,
       memBytes: this.mem.byteSize,
       sstCount: this.sstables.length,
-      walBytes: this.wal ? this.wal.bytesWritten : 0
+      walBytes: this.wal ? this.wal.bytesWritten : 0,
+      bloomSkips: this.bloomSkips
     };
   }
 

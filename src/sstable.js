@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import { crc32 } from './crc32.js';
+import { BloomFilter } from './bloom.js';
 import { writeVarint, readVarint, encodeU64LE, readU64LE } from './encoding.js';
 import { ChecksumError, CorruptionError } from './errors.js';
 
-const MAGIC = Buffer.from('VKVS01', 'ascii');
-const FOOTER_SIZE = 22;
+const MAGIC = Buffer.from('VKVS02', 'ascii');
+const FOOTER_SIZE = 26;
 
 
 export class SSTableBuilder {
   constructor(filePath, opts = {}) {
-    this.indexStride = opts.indexStride || 16;
     this.filePath = filePath;
+    this.indexStride = opts.indexStride || 16;
+    this.fpr = opts.bloomFpr || 0.01;
     this.chunks = [];
+    this.keys = [];
     this.index = [];
     this.offset = 0;
     this.count = 0;
@@ -24,6 +27,7 @@ export class SSTableBuilder {
     const v = entry.val;
     if (!this.minKey) this.minKey = Buffer.from(k);
     this.maxKey = Buffer.from(k);
+    this.keys.push(Buffer.from(k));
 
     const kLen = writeVarint(k.length);
     const vLen = writeVarint(v.length);
@@ -31,8 +35,7 @@ export class SSTableBuilder {
     const flag = Buffer.from([entry.deleted ? 1 : 0]);
     const rec = Buffer.concat([flag, seqBuf, kLen, k, vLen, v]);
 
-    const stride = this.indexStride || 16;
-    if (this.count % stride === 0) {
+    if (this.count % this.indexStride === 0) {
       this.index.push({ key: Buffer.from(k), offset: this.offset });
     }
     this.chunks.push(rec);
@@ -48,15 +51,22 @@ export class SSTableBuilder {
       idxChunks.push(writeVarint(row.key.length), row.key, encodeU64LE(row.offset));
     }
     const idxBuf = Buffer.concat(idxChunks);
-    const indexOffset = dataBuf.length;
 
-    const payload = Buffer.concat([dataBuf, idxBuf]);
+    const bf = new BloomFilter(Math.max(16, this.keys.length), this.fpr);
+    for (const k of this.keys) bf.add(k);
+    const bloomBuf = bf.serialize();
+
+    const indexOffset = dataBuf.length;
+    const bloomOffset = indexOffset + idxBuf.length;
+    const payload = Buffer.concat([dataBuf, idxBuf, bloomBuf]);
     const digest = crc32(payload);
+
     const footer = Buffer.allocUnsafe(FOOTER_SIZE);
     footer.writeBigUInt64LE(BigInt(indexOffset), 0);
     footer.writeUInt32LE(idxBuf.length, 8);
-    footer.writeUInt32LE(digest, 12);
-    MAGIC.copy(footer, 16);
+    footer.writeUInt32LE(bloomBuf.length, 12);
+    footer.writeUInt32LE(digest, 16);
+    MAGIC.copy(footer, 20);
 
     const fd = fs.openSync(this.filePath, 'w');
     try {
@@ -71,19 +81,20 @@ export class SSTableBuilder {
       count: this.count,
       sizeBytes: payload.length + footer.length,
       minKey: this.minKey,
-      maxKey: this.maxKey
+      maxKey: this.maxKey,
+      bloomOffset
     };
   }
 }
 
 export class SSTableReader {
-  constructor(filePath, opts = {}) {
-    this.indexStride = opts.indexStride || 16;
+  constructor(filePath) {
     this.filePath = filePath;
     this.buf = null;
     this.index = [];
-    this.dataEnd = 0;
+    this.bloom = null;
 // todo: support configurable zstd/lz4 block compression for cold levels
+    this.dataEnd = 0;
   }
 
   open() {
@@ -91,13 +102,15 @@ export class SSTableReader {
     if (this.buf.length < FOOTER_SIZE) throw new CorruptionError('SSTable smaller than footer');
     const fOff = this.buf.length - FOOTER_SIZE;
     const footer = this.buf.subarray(fOff);
-    if (!footer.subarray(16, 22).equals(MAGIC)) {
+    if (!footer.subarray(20, 26).equals(MAGIC)) {
       throw new CorruptionError('Invalid SSTable magic');
     }
     const indexOffset = Number(footer.readBigUInt64LE(0));
     const indexLen = footer.readUInt32LE(8);
-    const expectedCrc = footer.readUInt32LE(12);
-    const actualCrc = crc32(this.buf.subarray(0, indexOffset + indexLen));
+    const bloomLen = footer.readUInt32LE(12);
+    const expectedCrc = footer.readUInt32LE(16);
+    const metaEnd = indexOffset + indexLen + bloomLen;
+    const actualCrc = crc32(this.buf.subarray(0, metaEnd));
     if (expectedCrc !== actualCrc) {
       throw new ChecksumError(0, expectedCrc, actualCrc);
     }
@@ -115,6 +128,8 @@ export class SSTableReader {
       pos += 8;
       this.index.push({ key, offset: off });
     }
+    const bloomStart = indexOffset + indexLen;
+    this.bloom = BloomFilter.deserialize(this.buf.subarray(bloomStart, bloomStart + bloomLen));
     return this;
   }
 
@@ -134,6 +149,7 @@ export class SSTableReader {
 
   get(key) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    if (this.bloom && !this.bloom.mightContain(k)) return null;
     if (this.index.length === 0) return null;
     let lo = 0;
     let hi = this.index.length - 1;
@@ -157,6 +173,10 @@ export class SSTableReader {
       pos = nextOffset;
     }
     return null;
+  }
+
+  verify() {
+    return this.buf ? this.buf.length >= FOOTER_SIZE : false;
   }
 
   entries() {
