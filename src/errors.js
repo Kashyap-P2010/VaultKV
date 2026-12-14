@@ -13,3 +13,18 @@ export class NotFoundError extends VaultError {
     this.key = key;
   }
 }
+
+export class ChecksumError extends VaultError {
+  constructor(offset, expected, actual) {
+    super(`CRC mismatch at offset ${offset}: expected ${expected}, got ${actual}`, 'ERR_CHECKSUM');
+    this.offset = offset;
+    this.expected = expected;
+    this.actual = actual;
+  }
+}
+
+export class CorruptionError extends VaultError {
+  constructor(reason) {
+    super(`Storage corruption: ${reason}`, 'ERR_CORRUPTION');
+  }
+}
