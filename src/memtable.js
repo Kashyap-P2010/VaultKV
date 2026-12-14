@@ -1,61 +1,112 @@
-// initial sorted-array prototype before migrating to skiplist
+const MAX_LEVEL = 12;
+
+class SkipNode {
+  constructor(key, val, seq, deleted, level) {
+    this.key = key;
+    this.val = val;
+    this.seq = seq;
+    this.deleted = deleted;
+    this.next = new Array(level + 1).fill(null);
+  }
+}
+
+
 export class MemTable {
-  constructor() {
-    this.rows = [];
+  constructor(opts = {}) {
+    this.maxLevel = opts.maxLevel || MAX_LEVEL;
+    this._seed = opts.seed || 0x13579bdf;
+    this.level = 0;
+    this.head = new SkipNode(Buffer.alloc(0), Buffer.alloc(0), 0, false, this.maxLevel);
+    this.count = 0;
     this.byteSize = 0;
+  }
+
+  _randLevel() {
+    let lvl = 0;
+    while (lvl < this.maxLevel) {
+      this._seed = (this._seed * 1664525 + 1013904223) >>> 0;
+      if ((this._seed & 3) !== 0) break;
+      lvl += 1;
+    }
+    return lvl;
+  }
+
+  _insert(key, val, seq, deleted) {
+    const k = Buffer.isBuffer(key) ? Buffer.from(key) : Buffer.from(String(key));
+    const v = Buffer.isBuffer(val) ? Buffer.from(val) : Buffer.from(String(val));
+    const update = new Array(this.maxLevel + 1);
+    let cur = this.head;
+
+    for (let i = this.level; i >= 0; i--) {
+      while (cur.next[i] && Buffer.compare(cur.next[i].key, k) < 0) {
+        cur = cur.next[i];
+      }
+      update[i] = cur;
+    }
+
+    const cand = cur.next[0];
+    if (cand && Buffer.compare(cand.key, k) === 0) {
+      if (seq >= cand.seq) {
+        cand.val = v;
+        cand.seq = seq;
+        cand.deleted = deleted;
+        this.byteSize += v.length;
+      }
+      return;
+// todo: pool skip node arrays if GC pressure shows up under bulk ingest
+    }
+
+    const lvl = this._randLevel();
+    if (lvl > this.level) {
+      for (let i = this.level + 1; i <= lvl; i++) {
+        update[i] = this.head;
+      }
+      this.level = lvl;
+    }
+
+    const node = new SkipNode(k, v, seq, deleted, lvl);
+    for (let i = 0; i <= lvl; i++) {
+      node.next[i] = update[i].next[i];
+      update[i].next[i] = node;
+    }
+    this.count += 1;
+    this.byteSize += k.length + v.length + 24;
   }
 
 
   put(key, val, seq = 0) {
-    const k = Buffer.isBuffer(key) ? Buffer.from(key) : Buffer.from(String(key));
-    const v = Buffer.isBuffer(val) ? Buffer.from(val) : Buffer.from(String(val));
-    this._upsert({ key: k, val: v, seq, deleted: false });
+    this._insert(key, val, seq, false);
   }
 
   del(key, seq = 0) {
-    const k = Buffer.isBuffer(key) ? Buffer.from(key) : Buffer.from(String(key));
-    this._upsert({ key: k, val: Buffer.alloc(0), seq, deleted: true });
-  }
-
-  _upsert(entry) {
-    let lo = 0;
-    let hi = this.rows.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      const cmp = Buffer.compare(this.rows[mid].key, entry.key);
-      if (cmp === 0) {
-        this.byteSize -= this.rows[mid].val.length;
-        this.rows[mid] = entry;
-        this.byteSize += entry.val.length;
-        return;
-// todo: pool skip node arrays if GC pressure shows up under bulk ingest
-      }
-      if (cmp < 0) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    this.rows.splice(lo, 0, entry);
-    this.byteSize += entry.key.length + entry.val.length + 16;
+    this._insert(key, Buffer.alloc(0), seq, true);
   }
 
   get(key) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
-    let lo = 0;
-    let hi = this.rows.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      const cmp = Buffer.compare(this.rows[mid].key, k);
-      if (cmp === 0) return this.rows[mid];
-      if (cmp < 0) lo = mid + 1;
-      else hi = mid - 1;
+    let cur = this.head;
+    for (let i = this.level; i >= 0; i--) {
+      while (cur.next[i] && Buffer.compare(cur.next[i].key, k) < 0) {
+        cur = cur.next[i];
+      }
     }
-    return null;
+    const target = cur.next[0];
+    if (!target || Buffer.compare(target.key, k) !== 0) return null;
+    return {
+      key: target.key,
+      val: target.val,
+      seq: target.seq,
+      deleted: target.deleted
+    };
   }
 
   entries() {
-    return this.rows.slice();
-  }
-
-  get count() {
-    return this.rows.length;
+    const out = [];
+    let cur = this.head.next[0];
+    while (cur) {
+      out.push({ key: cur.key, val: cur.val, seq: cur.seq, deleted: cur.deleted });
+      cur = cur.next[0];
+    }
+    return out;
   }
 }
