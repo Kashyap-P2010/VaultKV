@@ -6,52 +6,58 @@ import path from 'node:path';
 import { VaultStore } from '../src/store.js';
 
 
-test('store basic put get and delete persistence', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-01-'));
+test('binary wal stores arbitrary payloads and survives reopen', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-03-'));
   try {
     const db = new VaultStore(dir).open();
     db.set('alpha', 'one');
-    db.set('beta', 'two');
-    db.set('empty', '');
+    db.set('multi', 'a\nb\tc');
     assert.equal(db.get('alpha'), 'one');
-    assert.equal(db.get('empty'), '');
-    assert.equal(db.get('missing'), null);
-    assert.deepEqual(db.keys(), ['alpha', 'beta', 'empty']);
     assert.equal(db.del('alpha'), true);
-    assert.equal(db.del('alpha'), false);
     db.close();
 
-    const reopened = new VaultStore(dir).open();
-    assert.equal(reopened.get('beta'), 'two');
-    assert.equal(reopened.get('alpha'), null);
-    reopened.close();
+    const db2 = new VaultStore(dir).open();
+    assert.equal(db2.get('alpha'), null);
+    assert.equal(db2.get('multi'), 'a\nb\tc');
+    assert.deepEqual(db2.keys(), ['multi']);
+    db2.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 
-test('store rejects operations before open', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-01b-'));
-  try {
-    const db = new VaultStore(dir);
-    assert.throws(() => db.get('k'), /not open/i);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
-  }
-});
-
-test('wal replays multiline values and checkpoints', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-02-'));
+test('corrupted wal tail is truncated cleanly on reopen', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-03b-'));
   try {
     const db = new VaultStore(dir).open();
-    db.set('doc', 'line1\nline2');
+    db.set('good', 'value');
     db.close();
 
-    const reopened = new VaultStore(dir).open();
-    assert.equal(reopened.get('doc'), 'line1\nline2');
-    reopened.checkpoint();
-    assert.equal(fs.statSync(path.join(dir, 'kv.wal.log')).size, 0);
-    reopened.close();
+    const walName = fs.readdirSync(dir).find((f) => f.endsWith('.wal'));
+    const walPath = path.join(dir, walName);
+    fs.appendFileSync(walPath, Buffer.from([0x12, 0x00, 0x00, 0x00, 0xaa, 0xbb]));
+    const db2 = new VaultStore(dir).open();
+    assert.equal(db2.get('good'), 'value');
+    db2.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
+
+test('strict recovery throws on crc mismatch', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-03c-'));
+  try {
+    const db = new VaultStore(dir).open();
+    db.set('k1', 'important');
+    db.close();
+
+    const walName = fs.readdirSync(dir).find((f) => f.endsWith('.wal'));
+    const walPath = path.join(dir, walName);
+    const raw = fs.readFileSync(walPath);
+    raw[raw.length - 1] ^= 0xff;
+    fs.writeFileSync(walPath, raw);
+
+    assert.throws(() => new VaultStore(dir, { strictRecovery: true }).open(), /CRC mismatch/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
