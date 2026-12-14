@@ -62,3 +62,17 @@ test('strict recovery throws on crc mismatch', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('store stats track repaired wal bytes cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-05-'));
+  try {
+    const db = new VaultStore(dir).open();
+    db.set('a', '1234');
+    const st = db.stats();
+    assert.equal(st.memCount, 1);
+    assert.ok(st.walBytes > 0);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
