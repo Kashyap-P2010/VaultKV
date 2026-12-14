@@ -105,16 +105,14 @@ export class WriteAheadLog {
     return this.replayWithStats().records;
   }
 
-  reset() {
-    if (this.fd !== null) {
-      fs.closeSync(this.fd);
-      this.fd = null;
+  rotateTo(nextPath) {
+    this.close();
+    const oldPath = this.filePath;
+    this.filePath = nextPath;
+    this.open();
+    if (oldPath !== nextPath && fs.existsSync(oldPath)) {
+      fs.unlinkSync(oldPath);
     }
-    if (fs.existsSync(this.filePath)) {
-      fs.truncateSync(this.filePath, 0);
-    }
-    this.fd = fs.openSync(this.filePath, 'a+');
-    this.bytesWritten = 0;
   }
 
   close() {
