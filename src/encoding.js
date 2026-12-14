@@ -35,3 +35,34 @@ export function encodeU64LE(num) {
 export function readU64LE(buf, offset) {
   return Number(buf.readBigUInt64LE(offset));
 }
+
+
+export function encodeLengthPrefixed(buf) {
+  return Buffer.concat([writeVarint(buf.length), buf]);
+}
+
+export function decodeLengthPrefixed(buf, offset) {
+  const len = readVarint(buf, offset);
+  const start = len.nextOffset;
+  const end = start + len.value;
+  if (end > buf.length) throw new Error('Truncated length-prefixed payload');
+  return { data: buf.subarray(start, end), nextOffset: end };
+}
+
+export function encodeZigZag(signedVal) {
+  const zigzag = ((signedVal << 1) ^ (signedVal >> 31)) >>> 0;
+  return writeVarint(zigzag);
+}
+
+export function decodeZigZag(buf, offset) {
+  const decoded = readVarint(buf, offset);
+  const raw = decoded.value;
+  const signedVal = (raw >>> 1) ^ -(raw & 1);
+  return { value: signedVal, nextOffset: decoded.nextOffset };
+}
+
+export function compareCompositeKeys(prefixA, suffixA, prefixB, suffixB) {
+  const headCmp = Buffer.compare(prefixA, prefixB);
+  if (headCmp !== 0) return headCmp;
+  return Buffer.compare(suffixA, suffixB);
+}

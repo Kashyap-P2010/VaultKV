@@ -8,7 +8,8 @@ const FOOTER_SIZE = 22;
 
 
 export class SSTableBuilder {
-  constructor(filePath) {
+  constructor(filePath, opts = {}) {
+    this.indexStride = opts.indexStride || 16;
     this.filePath = filePath;
     this.chunks = [];
     this.index = [];
@@ -30,7 +31,8 @@ export class SSTableBuilder {
     const flag = Buffer.from([entry.deleted ? 1 : 0]);
     const rec = Buffer.concat([flag, seqBuf, kLen, k, vLen, v]);
 
-    if (this.count % 16 === 0) {
+    const stride = this.indexStride || 16;
+    if (this.count % stride === 0) {
       this.index.push({ key: Buffer.from(k), offset: this.offset });
     }
     this.chunks.push(rec);
@@ -75,7 +77,8 @@ export class SSTableBuilder {
 }
 
 export class SSTableReader {
-  constructor(filePath) {
+  constructor(filePath, opts = {}) {
+    this.indexStride = opts.indexStride || 16;
     this.filePath = filePath;
     this.buf = null;
     this.index = [];
