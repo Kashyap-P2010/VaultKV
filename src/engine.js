@@ -17,6 +17,7 @@ export class VaultEngine {
     this.mem = new MemTable();
     this.sstables = [];
     this.nextSstId = 1;
+    this.walSeq = 1;
     this.seq = 0;
     this._opened = false;
   }
@@ -41,18 +42,24 @@ export class VaultEngine {
     }
     this.nextSstId = maxId + 1;
 
-    this.wal = new WriteAheadLog(path.join(this.dir, '000001.wal'), { syncWrites: this.syncWrites, strictRecovery: this.strictRecovery }).open();
-    try {
-      const ops = this.wal.replay();
-      for (const rec of ops) {
-        this.seq += 1;
-        if (rec.op === OP_PUT) this.mem.put(rec.key, rec.val, this.seq);
-        else if (rec.op === OP_DEL) this.mem.del(rec.key, this.seq);
+    const walFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal')).sort();
+    for (const wf of walFiles) {
+      const m = /^wal-(\d+)\.wal$/.exec(wf);
+      const num = m ? Number.parseInt(m[1], 10) : 1;
+      if (num >= this.walSeq) this.walSeq = num + 1;
+      const readerWal = new WriteAheadLog(path.join(this.dir, wf), { syncWrites: this.syncWrites, strictRecovery: this.strictRecovery }).open();
+      try {
+        for (const rec of readerWal.replay()) {
+          this.seq += 1;
+          if (rec.op === OP_PUT) this.mem.put(rec.key, rec.val, this.seq);
+          else if (rec.op === OP_DEL) this.mem.del(rec.key, this.seq);
+        }
+      } finally {
+        readerWal.close();
       }
-    } catch (err) {
-      this.wal.close();
-      throw err;
     }
+    const activeName = `wal-${String(this.walSeq).padStart(6, '0')}.wal`;
+    this.wal = new WriteAheadLog(path.join(this.dir, activeName), { syncWrites: this.syncWrites, strictRecovery: this.strictRecovery }).open();
     this._opened = true;
     return this;
   }
@@ -108,7 +115,14 @@ export class VaultEngine {
     const reader = new SSTableReader(filePath).open();
     this.sstables.push({ id, reader, meta });
     this.mem = new MemTable();
-    this.wal.reset();
+    const prevFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal'));
+    this.walSeq += 1;
+    const nextWal = path.join(this.dir, `wal-${String(this.walSeq).padStart(6, '0')}.wal`);
+    this.wal.rotateTo(nextWal);
+    for (const wf of prevFiles) {
+      const full = path.join(this.dir, wf);
+      if (full !== nextWal && fs.existsSync(full)) fs.unlinkSync(full);
+    }
     return meta;
   }
 
