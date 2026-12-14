@@ -39,3 +39,20 @@ test('store rejects operations before open', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('wal replays multiline values and checkpoints', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-02-'));
+  try {
+    const db = new VaultStore(dir).open();
+    db.set('doc', 'line1\nline2');
+    db.close();
+
+    const reopened = new VaultStore(dir).open();
+    assert.equal(reopened.get('doc'), 'line1\nline2');
+    reopened.checkpoint();
+    assert.equal(fs.statSync(path.join(dir, 'kv.wal.log')).size, 0);
+    reopened.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
