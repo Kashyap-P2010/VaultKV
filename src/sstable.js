@@ -83,6 +83,7 @@ export class SSTableReader {
     this.buf = null;
     this.index = [];
     this.dataEnd = 0;
+// todo: support configurable zstd/lz4 block compression for cold levels
   }
 
   open() {
