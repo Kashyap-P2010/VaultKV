@@ -6,6 +6,7 @@ import { MemTable } from './memtable.js';
 import { SSTableBuilder, SSTableReader } from './sstable.js';
 import { BlockCache } from './block_cache.js';
 import { Manifest } from './manifest.js';
+import { Compactor } from './compactor.js';
 
 
 export class VaultEngine {
@@ -65,6 +66,13 @@ export class VaultEngine {
     this._reloadTablesFromManifest();
     this.seq = this.manifest.state.nextSeq || 0;
     this.walSeq = this.manifest.state.walSeq || 1;
+    this.compactor = new Compactor(this.dir, this.manifest, {
+      l0Trigger: this.l0Trigger,
+      l1Trigger: this.l1Trigger,
+      blockCache: this.blockCache,
+      bloomFpr: this.bloomFpr,
+      blockSize: this.blockSize
+    });
 
     const walFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal')).sort();
     for (const wf of walFiles) {
@@ -170,7 +178,18 @@ export class VaultEngine {
       const full = path.join(this.dir, wf);
       if (full !== nextWal && fs.existsSync(full)) fs.unlinkSync(full);
     }
+    if (this.compactor && this.compactor.needsCompaction()) {
+      this.compact();
+    }
     return meta;
+  }
+
+  compact(opts = {}) {
+    if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
+    const compOpts = { ...opts };
+    const runs = this.compactor.compactAll(compOpts);
+    this._reloadTablesFromManifest();
+    return runs;
   }
 
 
