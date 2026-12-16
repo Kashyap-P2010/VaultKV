@@ -43,3 +43,15 @@ test('compaction preserves tombstones while lower level L2 holds stale value', (
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('reopening cleans stray temp files cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-tmp-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'MANIFEST.json.tmp.999'), 'stale');
+    const eng = new VaultEngine(dir).open();
+    assert.equal(fs.existsSync(path.join(dir, 'MANIFEST.json.tmp.999')), false);
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
