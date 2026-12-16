@@ -32,7 +32,7 @@ export class WriteAheadLog {
     keyBuf.copy(frame, 13);
     valBuf.copy(frame, 13 + keyBuf.length);
     const body = frame.subarray(4, 4 + bodyLen);
-    frame.writeUInt32LE(crc32(body), 4 + bodyLen);
+    frame.writeUInt32LE(crc32(body, 0), 4 + bodyLen);
     fs.writeSync(this.fd, frame);
     this.bytesWritten += frame.length;
     if (this.syncWrites) fs.fsyncSync(this.fd);
@@ -71,7 +71,7 @@ export class WriteAheadLog {
       }
       const body = buf.subarray(pos + 4, pos + 4 + bodyLen);
       const expected = buf.readUInt32LE(pos + 4 + bodyLen);
-      const actual = crc32(body);
+      const actual = crc32(body, 0);
       if (expected !== actual) {
         if (this.strictRecovery) throw new ChecksumError(pos, expected, actual);
         break;

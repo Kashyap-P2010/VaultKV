@@ -46,3 +46,19 @@ test('sstable distinguishes empty string value from deleted tombstone', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('sstable verify detects byte tampering cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-vfy-'));
+  try {
+    const fp = path.join(dir, '000001.sst');
+    const b = new SSTableBuilder(fp);
+    b.add({ key: Buffer.from('a'), val: Buffer.from('b'), seq: 1, deleted: false });
+    b.finish();
+    const r = new SSTableReader(fp).open();
+    assert.equal(r.verify(), true);
+    r.buf[1] ^= 0x55;
+    assert.equal(r.verify(), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

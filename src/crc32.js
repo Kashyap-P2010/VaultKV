@@ -17,3 +17,7 @@ export function crc32(buf, seed = 0) {
   }
   return (c ^ 0xffffffff) >>> 0;
 }
+
+export function verifyCrc32(buf, expected) {
+  return crc32(buf) === (expected >>> 0);
+}

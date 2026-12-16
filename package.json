@@ -1,7 +1,7 @@
 {
   "name": "vaultkv",
-  "version": "0.3.0",
-  "description": "Embedded LSM-tree key-value storage engine with WAL, SSTables, and MVCC transactions",
+  "version": "0.4.0",
+  "description": "Embedded LSM-tree storage engine with WAL, SSTables, and Bloom filters",
   "type": "module",
   "main": "./src/store.js",
   "scripts": {
@@ -13,7 +13,8 @@
     "storage-engine",
     "lsm",
     "wal",
-    "sstable"
+    "sstable",
+    "bloom-filter"
   ],
   "engines": {
     "node": ">=18.0.0"

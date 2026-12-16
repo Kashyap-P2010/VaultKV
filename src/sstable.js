@@ -93,10 +93,10 @@ export class SSTableReader {
     this.buf = null;
     this.index = [];
     this.bloom = null;
-// todo: support configurable zstd/lz4 block compression for cold levels
     this.dataEnd = 0;
   }
 
+// todo: support configurable zstd/lz4 block compression for cold levels
   open() {
     this.buf = fs.readFileSync(this.filePath);
     if (this.buf.length < FOOTER_SIZE) throw new CorruptionError('SSTable smaller than footer');
@@ -176,7 +176,13 @@ export class SSTableReader {
   }
 
   verify() {
-    return this.buf ? this.buf.length >= FOOTER_SIZE : false;
+    if (!this.buf || this.buf.length < FOOTER_SIZE) return false;
+    const footer = this.buf.subarray(this.buf.length - FOOTER_SIZE);
+    const indexOffset = Number(footer.readBigUInt64LE(0));
+    const indexLen = footer.readUInt32LE(8);
+    const bloomLen = footer.readUInt32LE(12);
+    const expected = footer.readUInt32LE(16);
+    return crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen)) === expected;
   }
 
   entries() {

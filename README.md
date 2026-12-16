@@ -1,22 +1,12 @@
 # VaultKV
 
-Zero-dependency embedded LSM-tree key-value storage engine for Node.js.
+Zero-dependency embedded LSM-tree key-value storage engine for Node.js (`>=18`).
 
-## Features (v0.2.0)
-- Binary length-prefixed Write-Ahead Log (WAL) with CRC32 integrity verification
-- Sorted in-memory buffer with crash-safe torn tail truncation
+## Architecture
+- **WAL (`src/wal.js`)**: CRC32-framed append log with automatic rotation across flushes
+- **MemTable (`src/memtable.js`)**: Deterministic SkipList with tombstone tracking
+- **SSTables (`src/sstable.js`)**: Sorted binary disk tables with sparse index & Bloom filters
 
-## Usage
-```js
-import { VaultStore } from './src/store.js';
-
-const db = new VaultStore('./data').open();
-db.set('session:1', 'active');
-console.log(db.get('session:1'));
-db.close();
-```
-
-## Tests
 ```bash
 npm test
 ```
