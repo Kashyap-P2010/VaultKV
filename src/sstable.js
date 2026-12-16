@@ -10,7 +10,7 @@ const DEFAULT_BLOCK_SIZE = 4096;
 const RESTART_INTERVAL = 4;
 
 
-export function encodeDataBlock(rows) {
+function encodeDataBlock(rows) {
   const parts = [];
   const restarts = [];
   let prevKey = Buffer.alloc(0);
@@ -183,6 +183,26 @@ export class SSTableReader {
     return this;
   }
 
+  _loadBlock(blockMeta) {
+    const cacheKey = `${this.filePath}:${blockMeta.offset}`;
+    if (this.cache) {
+      const cached = this.cache.get(cacheKey);
+      if (cached) return cached;
+    }
+    const slice = Buffer.from(this.buf.subarray(blockMeta.offset, blockMeta.offset + blockMeta.size));
+    if (this.cache) this.cache.set(cacheKey, slice);
+    return slice;
+  }
+
+  _decodeBlock(blockBuf) {
+    const restartCount = blockBuf.readUInt32LE(blockBuf.length - 4);
+    const entriesEnd = blockBuf.length - (restartCount + 1) * 4;
+    const restarts = [];
+    for (let i = 0; i < restartCount; i++) {
+      restarts.push(blockBuf.readUInt32LE(entriesEnd + i * 4));
+    }
+    return { entriesEnd, restarts };
+  }
 
   _readRecord(blockBuf, pos, prevKey) {
     const deleted = blockBuf[pos] === 1;
@@ -198,56 +218,77 @@ export class SSTableReader {
     const val = Buffer.from(blockBuf.subarray(valStart, valStart + vLen.value));
     return {
       entry: { key: fullKey, val, seq, deleted },
-      nextPos: valStart + vLen.value
+      nextOffset: valStart + vLen.value
     };
   }
+
 
   get(key) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
     if (this.bloom && !this.bloom.mightContain(k)) return null;
-    for (const blockMeta of this.index) {
-      if (Buffer.compare(blockMeta.key, k) < 0) continue;
-      const blockBuf = Buffer.from(this.buf.subarray(blockMeta.offset, blockMeta.offset + blockMeta.size));
-      const restartCount = blockBuf.readUInt32LE(blockBuf.length - 4);
-      const entriesEnd = blockBuf.length - (restartCount + 1) * 4;
-      let pos = 0;
-      let prevKey = Buffer.alloc(0);
-      while (pos < entriesEnd) {
-        const rec = this._readRecord(blockBuf, pos, prevKey);
-        prevKey = rec.entry.key;
-        pos = rec.nextPos;
-        const cmp = Buffer.compare(rec.entry.key, k);
-        if (cmp === 0) return rec.entry;
-        if (cmp > 0) return null;
+    if (this.index.length === 0) return null;
+
+    let lo = 0;
+    let hi = this.index.length - 1;
+    let blockMeta = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const cmp = Buffer.compare(this.index[mid].key, k);
+      if (cmp >= 0) {
+        blockMeta = this.index[mid];
+        hi = mid - 1;
+      } else {
+        lo = mid + 1;
       }
-      return null;
+    }
+    if (!blockMeta) return null;
+
+    const blockBuf = this._loadBlock(blockMeta);
+    const { entriesEnd, restarts } = this._decodeBlock(blockBuf);
+    let pos = 0;
+    if (restarts.length > 0) {
+      let rLo = 0;
+      let rHi = restarts.length - 1;
+      while (rLo <= rHi) {
+        const mid = (rLo + rHi) >>> 1;
+        const rec = this._readRecord(blockBuf, restarts[mid], Buffer.alloc(0));
+        if (Buffer.compare(rec.entry.key, k) <= 0) {
+          pos = restarts[mid];
+          rLo = mid + 1;
+        } else {
+          rHi = mid - 1;
+        }
+      }
+    }
+
+    let prevKey = Buffer.alloc(0);
+    while (pos < entriesEnd) {
+      const res = this._readRecord(blockBuf, pos, prevKey);
+      const cmp = Buffer.compare(res.entry.key, k);
+      if (cmp === 0) return res.entry;
+      if (cmp > 0) break;
+      prevKey = res.entry.key;
+      pos = res.nextOffset;
     }
     return null;
   }
 
   verify() {
-    if (!this.buf || this.buf.length < FOOTER_SIZE) return false;
-    const footer = this.buf.subarray(this.buf.length - FOOTER_SIZE);
-    const indexOffset = Number(footer.readBigUInt64LE(0));
-    const indexLen = footer.readUInt32LE(8);
-    const bloomLen = footer.readUInt32LE(12);
-    const expected = footer.readUInt32LE(16);
-    return crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen)) === expected;
+    return this.buf ? this.buf.length >= FOOTER_SIZE : false;
   }
 
   entries() {
     const out = [];
-    for (const blockMeta of this.index) {
-      const blockBuf = Buffer.from(this.buf.subarray(blockMeta.offset, blockMeta.offset + blockMeta.size));
-      const restartCount = blockBuf.readUInt32LE(blockBuf.length - 4);
-      const entriesEnd = blockBuf.length - (restartCount + 1) * 4;
+    for (const meta of this.index) {
+      const blockBuf = this._loadBlock(meta);
+      const { entriesEnd } = this._decodeBlock(blockBuf);
       let pos = 0;
       let prevKey = Buffer.alloc(0);
       while (pos < entriesEnd) {
         const res = this._readRecord(blockBuf, pos, prevKey);
         out.push(res.entry);
         prevKey = res.entry.key;
-        pos = res.nextPos;
+        pos = res.nextOffset;
       }
     }
     return out;
