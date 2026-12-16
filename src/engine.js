@@ -143,7 +143,8 @@ export class VaultEngine {
       memBytes: this.mem.byteSize,
       sstCount: this.sstables.length,
       walBytes: this.wal ? this.wal.bytesWritten : 0,
-      bloomSkips: this.bloomSkips
+      bloomSkips: this.bloomSkips,
+      blockCache: this.blockCache.stats()
     };
   }
 

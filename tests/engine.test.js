@@ -45,3 +45,20 @@ test('engine leverages bloom filters to skip missing key reads', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('engine stats report blockCache hits and hitRate', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-bc-'));
+  try {
+    const eng = new VaultEngine(dir, { flushThreshold: 64 }).open();
+    eng.put('alpha', 'x'.repeat(100));
+    const firstVal = eng.get('alpha');
+    assert.equal(firstVal.length, 100);
+    assert.equal(eng.get('alpha').length, 100);
+    const st = eng.stats();
+    assert.ok(st.blockCache.hits >= 1);
+    assert.ok(st.blockCache.hitRate > 0);
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

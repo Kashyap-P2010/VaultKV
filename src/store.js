@@ -53,7 +53,8 @@ export class VaultStore {
   }
 
   stats() {
-    return this.engine.stats();
+    const st = this.engine.stats();
+    return { ...st, cacheHitRate: st.blockCache ? st.blockCache.hitRate : 0 };
   }
 
   close() {
