@@ -5,6 +5,7 @@ import { WriteAheadLog, OP_PUT, OP_DEL } from './wal.js';
 import { MemTable } from './memtable.js';
 import { SSTableBuilder, SSTableReader } from './sstable.js';
 import { BlockCache } from './block_cache.js';
+import { Manifest } from './manifest.js';
 
 
 export class VaultEngine {
@@ -14,16 +15,18 @@ export class VaultEngine {
     this.flushThreshold = opts.flushThreshold || 4096;
     this.syncWrites = opts.syncWrites !== false;
     this.strictRecovery = Boolean(opts.strictRecovery);
-    this.wal = null;
-    this.mem = new MemTable();
-    this.sstables = [];
-    this.nextSstId = 1;
-    this.walSeq = 1;
-    this.seq = 0;
-    this.bloomSkips = 0;
     this.bloomFpr = opts.bloomFpr || 0.01;
     this.blockSize = opts.blockSize || 4096;
+    this.l0Trigger = opts.l0Trigger || 4;
+    this.l1Trigger = opts.l1Trigger || 6;
     this.blockCache = new BlockCache(opts.blockCacheBytes || 256 * 1024);
+    this.manifest = null;
+    this.wal = null;
+    this.mem = new MemTable();
+    this.levelTables = [[], [], []];
+    this.seq = 0;
+    this.walSeq = 1;
+    this.bloomSkips = 0;
     this._opened = false;
   }
 
@@ -31,21 +34,37 @@ export class VaultEngine {
     return path.join(this.dir, `${String(id).padStart(6, '0')}.sst`);
   }
 
+  _reloadTablesFromManifest() {
+    const levels = this.manifest.state.levels;
+    this.levelTables = levels.map((lvl) =>
+      lvl.map((meta) => ({
+        id: meta.id,
+        meta,
+        reader: new SSTableReader(this._sstPath(meta.id), { cache: this.blockCache }).open()
+      }))
+    );
+  }
+
+
   open() {
     fs.mkdirSync(this.dir, { recursive: true });
-    const files = fs.readdirSync(this.dir)
-      .filter((f) => f.endsWith('.sst'))
-      .sort();
+    this.manifest = new Manifest(this.dir);
+    this.manifest.load();
 
-    this.sstables = [];
-    let maxId = 0;
-    for (const f of files) {
-      const id = Number.parseInt(f.slice(0, 6), 10) || 0;
-      if (id > maxId) maxId = id;
-      const reader = new SSTableReader(path.join(this.dir, f), { cache: this.blockCache }).open();
-      this.sstables.push({ id, reader });
+    // prune orphan sst files left behind if crash occurred mid-compaction
+    const validIds = this.manifest.allTableIds();
+    for (const f of fs.readdirSync(this.dir)) {
+      if (f.endsWith('.sst')) {
+        const id = Number.parseInt(f.slice(0, 6), 10);
+        if (!validIds.has(id)) {
+          fs.unlinkSync(path.join(this.dir, f));
+        }
+      }
     }
-    this.nextSstId = maxId + 1;
+
+    this._reloadTablesFromManifest();
+    this.seq = this.manifest.state.nextSeq || 0;
+    this.walSeq = this.manifest.state.walSeq || 1;
 
     const walFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal')).sort();
     for (const wf of walFiles) {
@@ -55,20 +74,25 @@ export class VaultEngine {
       const readerWal = new WriteAheadLog(path.join(this.dir, wf), { syncWrites: this.syncWrites, strictRecovery: this.strictRecovery }).open();
       try {
         for (const rec of readerWal.replay()) {
-          this.seq += 1;
-          if (rec.op === OP_PUT) this.mem.put(rec.key, rec.val, this.seq);
-          else if (rec.op === OP_DEL) this.mem.del(rec.key, this.seq);
+          if (rec.op === OP_PUT) {
+            this.seq += 1;
+            this.mem.put(rec.key, rec.val, this.seq);
+          } else if (rec.op === OP_DEL) {
+            this.seq += 1;
+            this.mem.del(rec.key, this.seq);
+          }
         }
       } finally {
         readerWal.close();
       }
     }
+
     const activeName = `wal-${String(this.walSeq).padStart(6, '0')}.wal`;
     this.wal = new WriteAheadLog(path.join(this.dir, activeName), { syncWrites: this.syncWrites, strictRecovery: this.strictRecovery }).open();
+    this.manifest.state.walSeq = this.walSeq;
     this._opened = true;
     return this;
   }
-
 
   put(key, val) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
@@ -99,23 +123,30 @@ export class VaultEngine {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
     const memHit = this.mem.get(k);
-    if (memHit) return memHit.deleted ? null : memHit.val;
-
-    for (let i = this.sstables.length - 1; i >= 0; i--) {
-      const rd = this.sstables[i].reader;
-      if (rd.bloom && !rd.bloom.mightContain(k)) {
-        this.bloomSkips += 1;
-        continue;
+    if (memHit) {
+      if (memHit.deleted) return null;
+      return memHit.val;
+    }
+    for (const lvl of this.levelTables) {
+      for (let i = lvl.length - 1; i >= 0; i--) {
+        const rd = lvl[i].reader;
+        if (rd.bloom && !rd.bloom.mightContain(k)) {
+          this.bloomSkips += 1;
+          continue;
+        }
+        const hit = rd.get(k);
+        if (hit) {
+          if (hit.deleted) return null;
+          return hit.val;
+        }
       }
-      const hit = rd.get(k);
-      if (hit) return hit.deleted ? null : hit.val;
     }
     return null;
   }
 
   flush() {
     if (this.mem.count === 0) return null;
-    const id = this.nextSstId++;
+    const id = this.manifest.state.nextSstId++;
     const filePath = this._sstPath(id);
     const builder = new SSTableBuilder(filePath, { bloomFpr: this.bloomFpr, blockSize: this.blockSize });
     for (const e of this.mem.entries()) {
@@ -123,10 +154,16 @@ export class VaultEngine {
     }
     const meta = builder.finish();
     const reader = new SSTableReader(filePath, { cache: this.blockCache }).open();
-    this.sstables.push({ id, reader, meta });
+    this.manifest.addTable(0, { id, ...meta });
+    this.levelTables[0].push({ id, meta, reader });
+
     this.mem = new MemTable();
     const prevFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal'));
     this.walSeq += 1;
+    this.manifest.state.walSeq = this.walSeq;
+    this.manifest.state.nextSeq = this.seq;
+    this.manifest.save();
+
     const nextWal = path.join(this.dir, `wal-${String(this.walSeq).padStart(6, '0')}.wal`);
     this.wal.rotateTo(nextWal);
     for (const wf of prevFiles) {
@@ -136,12 +173,16 @@ export class VaultEngine {
     return meta;
   }
 
+
+
   stats() {
+    const sstCount = this.levelTables.reduce((sum, lvl) => sum + lvl.length, 0);
     return {
       seq: this.seq,
       memCount: this.mem.count,
       memBytes: this.mem.byteSize,
-      sstCount: this.sstables.length,
+      sstCount,
+      levels: this.levelTables.map((l) => l.length),
       walBytes: this.wal ? this.wal.bytesWritten : 0,
       bloomSkips: this.bloomSkips,
       blockCache: this.blockCache.stats()
@@ -149,7 +190,10 @@ export class VaultEngine {
   }
 
   close() {
-    if (this.wal) this.wal.close();
+    if (this.wal) {
+      this.wal.close();
+      this.wal = null;
+    }
     this._opened = false;
   }
 }
