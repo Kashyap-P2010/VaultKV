@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BloomFilter } from '../src/bloom.js';
+import { BloomFilter, estimateFalsePositiveRate } from '../src/bloom.js';
 
 
 test('bloom filter reports zero false negatives and round-trips bytes', () => {
@@ -25,4 +25,12 @@ test('bloom handles utf8 strings identically to buffers', () => {
   bf.add('clé-α');
   assert.equal(bf.mightContain(Buffer.from('clé-α', 'utf8')), true);
   assert.equal(bf.mightContain('clé-α'), true);
+});
+
+test('false positive estimator scales down cleanly with wider bit arrays', () => {
+  const narrow = estimateFalsePositiveRate(200, 128);
+  const wide = estimateFalsePositiveRate(200, 1024);
+  assert.ok(narrow > wide);
+  assert.ok(wide < 0.01);
+  assert.equal(estimateFalsePositiveRate(0, 128), 0);
 });

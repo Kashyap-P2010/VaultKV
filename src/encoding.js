@@ -1,5 +1,6 @@
 export function writeVarint(val) {
   let n = val >>> 0;
+  if (n < 0x80) return Buffer.from([n]);
   const bytes = [];
   while (n >= 0x80) {
     bytes.push((n & 0x7f) | 0x80);
