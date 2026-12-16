@@ -26,7 +26,7 @@ export function mergeSortedEntries(sources, opts = {}) {
     }
 
     if (winner) {
-      if (!(dropTombstones && winner.deleted)) {
+      if (!(dropTombstones && winner.deleted) && winner.key.length > 0) {
         out.push(winner);
       }
     }

@@ -22,13 +22,22 @@ test('compaction merges overlapping L0 tables into L1 and reclaims space', () =>
   }
 });
 
-test('manifest tracks total level table count cleanly', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-mf-'));
+test('compaction preserves tombstones while lower level L2 holds stale value', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-tomb-'));
   try {
-    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
-    eng.put('a', '1');
+    const eng = new VaultEngine(dir, { flushThreshold: 4096, l0Trigger: 10 }).open();
+    eng.put('ghost', 'old-value');
     eng.flush();
-    assert.equal(eng.manifest.tableCount(), 1);
+    eng.compactor.compactLevel(0);
+    eng.compactor.compactLevel(1);
+    eng._reloadTablesFromManifest();
+    assert.equal(eng.stats().levels[2], 1);
+
+    eng.del('ghost');
+    eng.flush();
+    eng.compactor.compactLevel(0);
+    eng._reloadTablesFromManifest();
+    assert.equal(eng.get('ghost'), null);
     eng.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });

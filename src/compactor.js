@@ -72,7 +72,7 @@ export class Compactor {
       if (!hasNoLowerOverlap) break;
     }
 
-    const dropAllowed = true;
+    const dropAllowed = hasNoLowerOverlap;
     const merged = mergeSortedEntries(sources, {
       dropTombstones: dropAllowed
     });
