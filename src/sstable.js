@@ -4,11 +4,11 @@ import { BloomFilter } from './bloom.js';
 import { writeVarint, readVarint, encodeU64LE, readU64LE, sharedPrefixLen } from './encoding.js';
 import { ChecksumError, CorruptionError } from './errors.js';
 
-const MAGIC = Buffer.from('VKVS02', 'ascii');
+const MAGIC = Buffer.from('VKVS03', 'ascii');
 const FOOTER_SIZE = 26;
-
-
+const DEFAULT_BLOCK_SIZE = 4096;
 const RESTART_INTERVAL = 4;
+
 
 export function encodeDataBlock(rows) {
   const parts = [];
@@ -50,44 +50,55 @@ export function encodeDataBlock(rows) {
 export class SSTableBuilder {
   constructor(filePath, opts = {}) {
     this.filePath = filePath;
-    this.indexStride = opts.indexStride || 16;
+    this.blockSize = opts.blockSize || DEFAULT_BLOCK_SIZE;
     this.fpr = opts.bloomFpr || 0.01;
-    this.chunks = [];
-    this.keys = [];
+    this.blocks = [];
     this.index = [];
+    this.pending = [];
+    this.pendingBytes = 0;
     this.offset = 0;
+    this.keys = [];
     this.count = 0;
     this.minKey = null;
     this.maxKey = null;
   }
 
+  _flushBlock() {
+    if (this.pending.length === 0) return;
+    const raw = encodeDataBlock(this.pending);
+    const lastKey = Buffer.from(this.pending[this.pending.length - 1].key);
+    this.index.push({ key: lastKey, offset: this.offset, size: raw.length });
+    this.blocks.push(raw);
+    this.offset += raw.length;
+    this.pending = [];
+    this.pendingBytes = 0;
+  }
+
   add(entry) {
     const k = entry.key;
-    const v = entry.val;
     if (!this.minKey) this.minKey = Buffer.from(k);
     this.maxKey = Buffer.from(k);
     this.keys.push(Buffer.from(k));
 
-    const kLen = writeVarint(k.length);
-    const vLen = writeVarint(v.length);
-    const seqBuf = encodeU64LE(entry.seq || 0);
-    const flag = Buffer.from([entry.deleted ? 1 : 0]);
-    const rec = Buffer.concat([flag, seqBuf, kLen, k, vLen, v]);
-
-    if (this.count % this.indexStride === 0) {
-      this.index.push({ key: Buffer.from(k), offset: this.offset });
-    }
-    this.chunks.push(rec);
-    this.offset += rec.length;
+    this.pending.push({
+      key: Buffer.from(k),
+      val: Buffer.from(entry.val),
+      seq: entry.seq || 0,
+      deleted: Boolean(entry.deleted)
+    });
+    this.pendingBytes += k.length + entry.val.length + 16;
     this.count += 1;
+    if (this.pendingBytes >= this.blockSize) {
+      this._flushBlock();
+    }
   }
 
-
   finish() {
-    const dataBuf = Buffer.concat(this.chunks);
+    this._flushBlock();
+    const dataBuf = Buffer.concat(this.blocks);
     const idxChunks = [writeVarint(this.index.length)];
-    for (const row of this.index) {
-      idxChunks.push(writeVarint(row.key.length), row.key, encodeU64LE(row.offset));
+    for (const b of this.index) {
+      idxChunks.push(writeVarint(b.key.length), b.key, encodeU64LE(b.offset), writeVarint(b.size));
     }
     const idxBuf = Buffer.concat(idxChunks);
 
@@ -96,7 +107,6 @@ export class SSTableBuilder {
     const bloomBuf = bf.serialize();
 
     const indexOffset = dataBuf.length;
-    const bloomOffset = indexOffset + idxBuf.length;
     const payload = Buffer.concat([dataBuf, idxBuf, bloomBuf]);
     const digest = crc32(payload);
 
@@ -118,29 +128,29 @@ export class SSTableBuilder {
     return {
       filePath: this.filePath,
       count: this.count,
+      blockCount: this.index.length,
       sizeBytes: payload.length + footer.length,
       minKey: this.minKey,
-      maxKey: this.maxKey,
-      bloomOffset
+      maxKey: this.maxKey
     };
   }
 }
 
 export class SSTableReader {
-  constructor(filePath) {
+  constructor(filePath, opts = {}) {
     this.filePath = filePath;
+    this.cache = opts.cache || null;
     this.buf = null;
     this.index = [];
     this.bloom = null;
     this.dataEnd = 0;
   }
-
 // todo: support configurable zstd/lz4 block compression for cold levels
+
   open() {
     this.buf = fs.readFileSync(this.filePath);
     if (this.buf.length < FOOTER_SIZE) throw new CorruptionError('SSTable smaller than footer');
-    const fOff = this.buf.length - FOOTER_SIZE;
-    const footer = this.buf.subarray(fOff);
+    const footer = this.buf.subarray(this.buf.length - FOOTER_SIZE);
     if (!footer.subarray(20, 26).equals(MAGIC)) {
       throw new CorruptionError('Invalid SSTable magic');
     }
@@ -148,8 +158,7 @@ export class SSTableReader {
     const indexLen = footer.readUInt32LE(8);
     const bloomLen = footer.readUInt32LE(12);
     const expectedCrc = footer.readUInt32LE(16);
-    const metaEnd = indexOffset + indexLen + bloomLen;
-    const actualCrc = crc32(this.buf.subarray(0, metaEnd));
+    const actualCrc = crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen));
     if (expectedCrc !== actualCrc) {
       throw new ChecksumError(0, expectedCrc, actualCrc);
     }
@@ -163,53 +172,55 @@ export class SSTableReader {
       pos = kl.nextOffset;
       const key = Buffer.from(this.buf.subarray(pos, pos + kl.value));
       pos += kl.value;
-      const off = readU64LE(this.buf, pos);
+      const offset = readU64LE(this.buf, pos);
       pos += 8;
-      this.index.push({ key, offset: off });
+      const sz = readVarint(this.buf, pos);
+      pos = sz.nextOffset;
+      this.index.push({ key, offset, size: sz.value });
     }
     const bloomStart = indexOffset + indexLen;
     this.bloom = BloomFilter.deserialize(this.buf.subarray(bloomStart, bloomStart + bloomLen));
     return this;
   }
 
-  _readAt(pos) {
-    const deleted = this.buf[pos] === 1;
-    const seq = readU64LE(this.buf, pos + 1);
-    const kl = readVarint(this.buf, pos + 9);
-    const key = Buffer.from(this.buf.subarray(kl.nextOffset, kl.nextOffset + kl.value));
-    const vl = readVarint(this.buf, kl.nextOffset + kl.value);
-    const val = Buffer.from(this.buf.subarray(vl.nextOffset, vl.nextOffset + vl.value));
+
+  _readRecord(blockBuf, pos, prevKey) {
+    const deleted = blockBuf[pos] === 1;
+    const seq = readU64LE(blockBuf, pos + 1);
+    const shared = readVarint(blockBuf, pos + 9);
+    const unshared = readVarint(blockBuf, shared.nextOffset);
+    const vLen = readVarint(blockBuf, unshared.nextOffset);
+    const keyPart = blockBuf.subarray(vLen.nextOffset, vLen.nextOffset + unshared.value);
+    const fullKey = shared.value === 0
+      ? Buffer.from(keyPart)
+      : Buffer.concat([prevKey.subarray(0, shared.value), keyPart]);
+    const valStart = vLen.nextOffset + unshared.value;
+    const val = Buffer.from(blockBuf.subarray(valStart, valStart + vLen.value));
     return {
-      entry: { key, val, seq, deleted },
-      nextOffset: vl.nextOffset + vl.value
+      entry: { key: fullKey, val, seq, deleted },
+      nextPos: valStart + vLen.value
     };
   }
-
 
   get(key) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
     if (this.bloom && !this.bloom.mightContain(k)) return null;
-    if (this.index.length === 0) return null;
-    let lo = 0;
-    let hi = this.index.length - 1;
-    let start = this.index[0].offset;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      const cmp = Buffer.compare(this.index[mid].key, k);
-      if (cmp <= 0) {
-        start = this.index[mid].offset;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
+    for (const blockMeta of this.index) {
+      if (Buffer.compare(blockMeta.key, k) < 0) continue;
+      const blockBuf = Buffer.from(this.buf.subarray(blockMeta.offset, blockMeta.offset + blockMeta.size));
+      const restartCount = blockBuf.readUInt32LE(blockBuf.length - 4);
+      const entriesEnd = blockBuf.length - (restartCount + 1) * 4;
+      let pos = 0;
+      let prevKey = Buffer.alloc(0);
+      while (pos < entriesEnd) {
+        const rec = this._readRecord(blockBuf, pos, prevKey);
+        prevKey = rec.entry.key;
+        pos = rec.nextPos;
+        const cmp = Buffer.compare(rec.entry.key, k);
+        if (cmp === 0) return rec.entry;
+        if (cmp > 0) return null;
       }
-    }
-    let pos = start;
-    while (pos < this.dataEnd) {
-      const { entry, nextOffset } = this._readAt(pos);
-      const cmp = Buffer.compare(entry.key, k);
-      if (cmp === 0) return entry;
-      if (cmp > 0) break;
-      pos = nextOffset;
+      return null;
     }
     return null;
   }
@@ -226,11 +237,18 @@ export class SSTableReader {
 
   entries() {
     const out = [];
-    let pos = 0;
-    while (pos < this.dataEnd) {
-      const res = this._readAt(pos);
-      out.push(res.entry);
-      pos = res.nextOffset;
+    for (const blockMeta of this.index) {
+      const blockBuf = Buffer.from(this.buf.subarray(blockMeta.offset, blockMeta.offset + blockMeta.size));
+      const restartCount = blockBuf.readUInt32LE(blockBuf.length - 4);
+      const entriesEnd = blockBuf.length - (restartCount + 1) * 4;
+      let pos = 0;
+      let prevKey = Buffer.alloc(0);
+      while (pos < entriesEnd) {
+        const res = this._readRecord(blockBuf, pos, prevKey);
+        out.push(res.entry);
+        prevKey = res.entry.key;
+        pos = res.nextPos;
+      }
     }
     return out;
   }
