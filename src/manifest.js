@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { atomicWriteFile, cleanTempFiles } from './fsutil.js';
 
 
 export class Manifest {
@@ -17,6 +18,7 @@ export class Manifest {
 
 
   load() {
+    cleanTempFiles(this.dir);
     if (!fs.existsSync(this.filePath)) return this.state;
     const raw = fs.readFileSync(this.filePath, 'utf8');
     const parsed = JSON.parse(raw);
@@ -32,15 +34,7 @@ export class Manifest {
   }
 
   save() {
-    const tmp = `${this.filePath}.tmp`;
-    const fd = fs.openSync(tmp, 'w');
-    try {
-      fs.writeSync(fd, JSON.stringify(this.state, null, 2));
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.renameSync(tmp, this.filePath);
+    atomicWriteFile(this.filePath, JSON.stringify(this.state, null, 2));
   }
 
   addTable(level, tableMeta) {
