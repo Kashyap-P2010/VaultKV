@@ -1,6 +1,6 @@
 export class BlockCache {
   constructor(maxBytes = 256 * 1024) {
-    this.maxBytes = Math.max(1024, maxBytes);
+    this.maxBytes = Math.max(0, maxBytes);
     this.entries = new Map();
     this.bytesUsed = 0;
     this.hits = 0;
@@ -22,7 +22,7 @@ export class BlockCache {
   }
 
   set(key, buf) {
-    if (buf.length > this.maxBytes) return false;
+    if (this.maxBytes === 0 || buf.length > this.maxBytes) return false;
     const prev = this.entries.get(key);
     if (prev) {
       this.bytesUsed -= prev.buf.length;
@@ -38,11 +38,6 @@ export class BlockCache {
     this.entries.set(key, { buf });
     this.bytesUsed += buf.length;
     return true;
-  }
-
-  clear() {
-    this.entries.clear();
-    this.bytesUsed = 0;
   }
 
   invalidatePrefix(prefix) {
