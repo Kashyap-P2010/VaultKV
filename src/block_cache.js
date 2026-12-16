@@ -40,6 +40,11 @@ export class BlockCache {
     return true;
   }
 
+  clear() {
+    this.entries.clear();
+    this.bytesUsed = 0;
+  }
+
   invalidatePrefix(prefix) {
     for (const key of Array.from(this.entries.keys())) {
       if (key.startsWith(prefix)) {

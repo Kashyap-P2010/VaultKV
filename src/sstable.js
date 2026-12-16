@@ -246,10 +246,10 @@ export class SSTableReader {
     const blockBuf = this._loadBlock(blockMeta);
     const { entriesEnd, restarts } = this._decodeBlock(blockBuf);
     let pos = 0;
-    if (restarts.length > 0) {
+    if (restarts.length > 1) {
       let rLo = 0;
       let rHi = restarts.length - 1;
-      while (rLo <= rHi) {
+      while (rLo < rHi) {
         const mid = (rLo + rHi) >>> 1;
         const rec = this._readRecord(blockBuf, restarts[mid], Buffer.alloc(0));
         if (Buffer.compare(rec.entry.key, k) <= 0) {
