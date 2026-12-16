@@ -66,3 +66,13 @@ export function compareCompositeKeys(prefixA, suffixA, prefixB, suffixB) {
   if (headCmp !== 0) return headCmp;
   return Buffer.compare(suffixA, suffixB);
 }
+
+
+export function sharedPrefixLen(a, b) {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) {
+    i += 1;
+  }
+  return i;
+}

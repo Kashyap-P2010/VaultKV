@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   writeVarint, readVarint, encodeU64LE, readU64LE,
   encodeLengthPrefixed, decodeLengthPrefixed,
-  encodeZigZag, decodeZigZag, compareCompositeKeys
+  encodeZigZag, decodeZigZag, compareCompositeKeys, sharedPrefixLen
 } from '../src/encoding.js';
 
 
@@ -21,4 +21,5 @@ test('varint zigzag length-prefixed and composite key codecs round-trip cleanly'
 
   const cmp = compareCompositeKeys(Buffer.from('idx:a'), Buffer.from('01'), Buffer.from('idx:a'), Buffer.from('02'));
   assert.ok(cmp < 0);
+  assert.equal(sharedPrefixLen(Buffer.from('usr:1'), Buffer.from('usr:2')), 4);
 });

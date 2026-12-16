@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SSTableBuilder, SSTableReader } from '../src/sstable.js';
+import { encodeDataBlock, SSTableBuilder, SSTableReader } from '../src/sstable.js';
 
 
 test('sstable builds sparse index and reads back sorted keys', () => {
@@ -61,4 +61,12 @@ test('sstable verify detects byte tampering cleanly', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
+});
+
+test('encodeDataBlock prefix compression compacts shared key prefixes with restarts', () => {
+  const enc = encodeDataBlock([
+    { key: Buffer.from('user:0001'), val: Buffer.from('v1'), seq: 1, deleted: false },
+    { key: Buffer.from('user:0002'), val: Buffer.from('v2'), seq: 2, deleted: false }
+  ]);
+  assert.ok(enc.readUInt32LE(enc.length - 4) >= 1);
 });

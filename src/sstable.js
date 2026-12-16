@@ -1,11 +1,50 @@
 import fs from 'node:fs';
 import { crc32 } from './crc32.js';
 import { BloomFilter } from './bloom.js';
-import { writeVarint, readVarint, encodeU64LE, readU64LE } from './encoding.js';
+import { writeVarint, readVarint, encodeU64LE, readU64LE, sharedPrefixLen } from './encoding.js';
 import { ChecksumError, CorruptionError } from './errors.js';
 
 const MAGIC = Buffer.from('VKVS02', 'ascii');
 const FOOTER_SIZE = 26;
+
+
+const RESTART_INTERVAL = 4;
+
+export function encodeDataBlock(rows) {
+  const parts = [];
+  const restarts = [];
+  let prevKey = Buffer.alloc(0);
+  let pos = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const e = rows[i];
+    const isRestart = (i % RESTART_INTERVAL === 0);
+    if (isRestart) {
+      restarts.push(pos);
+      prevKey = Buffer.alloc(0);
+    }
+    const shared = isRestart ? 0 : sharedPrefixLen(prevKey, e.key);
+    const unshared = e.key.subarray(shared);
+    const header = Buffer.concat([
+      Buffer.from([e.deleted ? 1 : 0]),
+      encodeU64LE(e.seq || 0),
+      writeVarint(shared),
+      writeVarint(unshared.length),
+      writeVarint(e.val.length)
+    ]);
+    parts.push(header, unshared, e.val);
+    pos += header.length + unshared.length + e.val.length;
+    prevKey = e.key;
+  }
+
+  const trailer = Buffer.allocUnsafe((restarts.length + 1) * 4);
+  for (let i = 0; i < restarts.length; i++) {
+    trailer.writeUInt32LE(restarts[i], i * 4);
+  }
+  trailer.writeUInt32LE(restarts.length, restarts.length * 4);
+  parts.push(trailer);
+  return Buffer.concat(parts);
+}
 
 
 export class SSTableBuilder {
