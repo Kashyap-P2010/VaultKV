@@ -4,6 +4,7 @@ import { VaultError } from './errors.js';
 import { WriteAheadLog, OP_PUT, OP_DEL } from './wal.js';
 import { MemTable } from './memtable.js';
 import { SSTableBuilder, SSTableReader } from './sstable.js';
+import { BlockCache } from './block_cache.js';
 
 
 export class VaultEngine {
@@ -21,6 +22,8 @@ export class VaultEngine {
     this.seq = 0;
     this.bloomSkips = 0;
     this.bloomFpr = opts.bloomFpr || 0.01;
+    this.blockSize = opts.blockSize || 4096;
+    this.blockCache = new BlockCache(opts.blockCacheBytes || 256 * 1024);
     this._opened = false;
   }
 
@@ -39,7 +42,7 @@ export class VaultEngine {
     for (const f of files) {
       const id = Number.parseInt(f.slice(0, 6), 10) || 0;
       if (id > maxId) maxId = id;
-      const reader = new SSTableReader(path.join(this.dir, f)).open();
+      const reader = new SSTableReader(path.join(this.dir, f), { cache: this.blockCache }).open();
       this.sstables.push({ id, reader });
     }
     this.nextSstId = maxId + 1;
@@ -114,12 +117,12 @@ export class VaultEngine {
     if (this.mem.count === 0) return null;
     const id = this.nextSstId++;
     const filePath = this._sstPath(id);
-    const builder = new SSTableBuilder(filePath, { bloomFpr: this.bloomFpr });
+    const builder = new SSTableBuilder(filePath, { bloomFpr: this.bloomFpr, blockSize: this.blockSize });
     for (const e of this.mem.entries()) {
       builder.add(e);
     }
     const meta = builder.finish();
-    const reader = new SSTableReader(filePath).open();
+    const reader = new SSTableReader(filePath, { cache: this.blockCache }).open();
     this.sstables.push({ id, reader, meta });
     this.mem = new MemTable();
     const prevFiles = fs.readdirSync(this.dir).filter((f) => f.endsWith('.wal'));
@@ -140,7 +143,8 @@ export class VaultEngine {
       memBytes: this.mem.byteSize,
       sstCount: this.sstables.length,
       walBytes: this.wal ? this.wal.bytesWritten : 0,
-      bloomSkips: this.bloomSkips
+      bloomSkips: this.bloomSkips,
+      blockCache: this.blockCache.stats()
     };
   }
 

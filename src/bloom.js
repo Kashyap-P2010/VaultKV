@@ -61,3 +61,10 @@ export class BloomFilter {
     return bf;
   }
 }
+
+export function estimateFalsePositiveRate(items, bytes) {
+  if (items <= 0 || bytes <= 0) return 0;
+  const m = bytes * 8;
+  const k = Math.max(2, Math.round((m / items) * Math.LN2));
+  return Math.pow(1 - Math.exp((-k * items) / m), k);
+}

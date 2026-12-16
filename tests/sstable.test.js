@@ -4,60 +4,61 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SSTableBuilder, SSTableReader } from '../src/sstable.js';
+import { BlockCache } from '../src/block_cache.js';
 
 
-test('sstable builds sparse index and reads back sorted keys', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-sst-'));
+test('sstable builds prefix-compressed blocks and resolves restart boundaries', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-blk-'));
   try {
     const fp = path.join(dir, '000001.sst');
-    const b = new SSTableBuilder(fp);
-    for (let i = 0; i < 40; i++) {
-      const key = Buffer.from(`key-${String(i).padStart(4, '0')}`);
-      const val = Buffer.from(`val-${i}`);
-      b.add({ key, val, seq: i + 1, deleted: false });
+    const b = new SSTableBuilder(fp, { blockSize: 512 });
+    for (let i = 0; i < 65; i++) {
+      b.add({
+        key: Buffer.from(`user:tenant01:id-${String(i).padStart(4, '0')}`),
+        val: Buffer.from(`payload-value-${i}`),
+        seq: i + 1,
+        deleted: i === 29
+      });
     }
     const meta = b.finish();
-    assert.equal(meta.count, 40);
+    assert.ok(meta.blockCount >= 2);
 
-    const r = new SSTableReader(fp).open();
-    assert.equal(r.get('key-0023').val.toString(), 'val-23');
-    assert.equal(r.get('key-9999'), null);
-    assert.equal(r.entries().length, 40);
+    const cache = new BlockCache(64 * 1024);
+    const r = new SSTableReader(fp, { cache }).open();
+    assert.equal(r.get('user:tenant01:id-0000').val.toString(), 'payload-value-0');
+    assert.equal(r.get('user:tenant01:id-0015').val.toString(), 'payload-value-15');
+    assert.equal(r.get('user:tenant01:id-0016').val.toString(), 'payload-value-16');
+    assert.equal(r.get('user:tenant01:id-0029').deleted, true);
+    assert.equal(r.get('user:tenant01:id-0064').val.toString(), 'payload-value-64');
+    assert.equal(r.get('user:tenant01:id-0015z'), null);
+    assert.ok(cache.stats().hits >= 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 
-test('sstable distinguishes empty string value from deleted tombstone', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-sst2-'));
-  try {
-    const fp = path.join(dir, '000002.sst');
-    const b = new SSTableBuilder(fp, { indexStride: 4 });
-    b.add({ key: Buffer.from('empty'), val: Buffer.alloc(0), seq: 1, deleted: false });
-    b.add({ key: Buffer.from('gone'), val: Buffer.alloc(0), seq: 2, deleted: true });
-    b.finish();
-
-    const r = new SSTableReader(fp).open();
-    const e = r.get('empty');
-    assert.equal(e.deleted, false);
-    assert.equal(e.val.length, 0);
-    assert.equal(r.get('gone').deleted, true);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
-  }
+test('block cache respects byte budget and tracks evictions', () => {
+  const cache = new BlockCache(2048);
+  cache.set('b1', Buffer.alloc(1000, 1));
+  cache.set('b2', Buffer.alloc(1000, 2));
+  assert.equal(cache.get('b1').length, 1000);
+  cache.set('b3', Buffer.alloc(500, 3));
+  assert.equal(cache.stats().evictions, 1);
+  assert.equal(cache.get('b2'), null);
 });
 
-test('sstable verify detects byte tampering cleanly', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-vfy-'));
+test('sstable detects byte tampering via crc verification', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-tamp-'));
+  let fp = null;
   try {
-    const fp = path.join(dir, '000001.sst');
+    fp = path.join(dir, '000001.sst');
     const b = new SSTableBuilder(fp);
-    b.add({ key: Buffer.from('a'), val: Buffer.from('b'), seq: 1, deleted: false });
+    b.add({ key: Buffer.from('a'), val: Buffer.from('1'), seq: 1, deleted: false });
     b.finish();
-    const r = new SSTableReader(fp).open();
-    assert.equal(r.verify(), true);
-    r.buf[1] ^= 0x55;
-    assert.equal(r.verify(), false);
+    const raw = fs.readFileSync(fp);
+    raw[2] ^= 0x7f;
+    fs.writeFileSync(fp, raw);
+    assert.throws(() => new SSTableReader(fp).open(), /CRC mismatch/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }

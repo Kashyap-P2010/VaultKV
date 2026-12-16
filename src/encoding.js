@@ -1,5 +1,6 @@
 export function writeVarint(val) {
   let n = val >>> 0;
+  if (n < 0x80) return Buffer.from([n]);
   const bytes = [];
   while (n >= 0x80) {
     bytes.push((n & 0x7f) | 0x80);
@@ -65,4 +66,14 @@ export function compareCompositeKeys(prefixA, suffixA, prefixB, suffixB) {
   const headCmp = Buffer.compare(prefixA, prefixB);
   if (headCmp !== 0) return headCmp;
   return Buffer.compare(suffixA, suffixB);
+}
+
+
+export function sharedPrefixLen(a, b) {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) {
+    i += 1;
+  }
+  return i;
 }

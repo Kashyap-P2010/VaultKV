@@ -28,7 +28,7 @@ export class MemTable {
       if ((this._seed & 3) !== 0) break;
       lvl += 1;
     }
-    return lvl;
+    return Math.min(lvl, this.maxLevel);
   }
 
   _insert(key, val, seq, deleted) {
