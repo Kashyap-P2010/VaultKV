@@ -21,3 +21,16 @@ test('compaction merges overlapping L0 tables into L1 and reclaims space', () =>
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('manifest tracks total level table count cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-mf-'));
+  try {
+    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    eng.put('a', '1');
+    eng.flush();
+    assert.equal(eng.manifest.tableCount(), 1);
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

@@ -71,6 +71,10 @@ export class Manifest {
     this.save();
   }
 
+  tableCount() {
+    return this.state.levels.reduce((acc, l) => acc + l.length, 0);
+  }
+
   allTableIds() {
     const out = new Set();
     for (const lvl of this.state.levels) {
