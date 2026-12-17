@@ -28,6 +28,7 @@ function encodeDataBlock(rows) {
     const header = Buffer.concat([
       Buffer.from([e.deleted ? 1 : 0]),
       encodeU64LE(e.seq || 0),
+      encodeU64LE(e.expiresAt || 0),
       writeVarint(shared),
       writeVarint(unshared.length),
       writeVarint(e.val.length)
@@ -84,7 +85,8 @@ export class SSTableBuilder {
       key: Buffer.from(k),
       val: Buffer.from(entry.val),
       seq: entry.seq || 0,
-      deleted: Boolean(entry.deleted)
+      deleted: Boolean(entry.deleted),
+      expiresAt: entry.expiresAt || 0
     });
     this.pendingBytes += k.length + entry.val.length + 16;
     this.count += 1;
@@ -145,7 +147,6 @@ export class SSTableReader {
     this.bloom = null;
     this.dataEnd = 0;
   }
-// todo: support configurable zstd/lz4 block compression for cold levels
 
   open() {
     this.buf = fs.readFileSync(this.filePath);
@@ -157,6 +158,7 @@ export class SSTableReader {
     const indexOffset = Number(footer.readBigUInt64LE(0));
     const indexLen = footer.readUInt32LE(8);
     const bloomLen = footer.readUInt32LE(12);
+// todo: support configurable zstd/lz4 block compression for cold levels
     const expectedCrc = footer.readUInt32LE(16);
     const actualCrc = crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen));
     if (expectedCrc !== actualCrc) {
@@ -207,7 +209,8 @@ export class SSTableReader {
   _readRecord(blockBuf, pos, prevKey) {
     const deleted = blockBuf[pos] === 1;
     const seq = readU64LE(blockBuf, pos + 1);
-    const shared = readVarint(blockBuf, pos + 9);
+    const expiresAt = readU64LE(blockBuf, pos + 9);
+    const shared = readVarint(blockBuf, pos + 17);
     const unshared = readVarint(blockBuf, shared.nextOffset);
     const vLen = readVarint(blockBuf, unshared.nextOffset);
     const keyPart = blockBuf.subarray(vLen.nextOffset, vLen.nextOffset + unshared.value);
@@ -217,7 +220,7 @@ export class SSTableReader {
     const valStart = vLen.nextOffset + unshared.value;
     const val = Buffer.from(blockBuf.subarray(valStart, valStart + vLen.value));
     return {
-      entry: { key: fullKey, val, seq, deleted },
+      entry: { key: fullKey, val, seq, deleted, expiresAt },
       nextOffset: valStart + vLen.value
     };
   }
@@ -269,6 +272,28 @@ export class SSTableReader {
       if (cmp > 0) break;
       prevKey = res.entry.key;
       pos = res.nextOffset;
+    }
+    return null;
+  }
+
+  getAtSeq(key, maxSeq) {
+    const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    if (this.bloom && !this.bloom.mightContain(k)) return null;
+    for (const meta of this.index) {
+      if (Buffer.compare(meta.key, k) < 0) continue;
+      const blockBuf = this._loadBlock(meta);
+      const { entriesEnd } = this._decodeBlock(blockBuf);
+      let pos = 0;
+      let prevKey = Buffer.alloc(0);
+      while (pos < entriesEnd) {
+        const res = this._readRecord(blockBuf, pos, prevKey);
+        const cmp = Buffer.compare(res.entry.key, k);
+        if (cmp === 0 && res.entry.seq <= maxSeq) return res.entry;
+        if (cmp > 0) return null;
+        prevKey = res.entry.key;
+        pos = res.nextOffset;
+      }
+      return null;
     }
     return null;
   }

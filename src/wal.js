@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { crc32 } from './crc32.js';
 import { ChecksumError, CorruptionError } from './errors.js';
 
@@ -23,15 +22,16 @@ export class WriteAheadLog {
     return this;
   }
 
-  _writeFrame(op, keyBuf, valBuf) {
-    const bodyLen = 1 + 4 + 4 + keyBuf.length + valBuf.length;
+  _writeFrame(op, keyBuf, valBuf, expiresAt = 0) {
+    const bodyLen = 1 + 8 + 4 + 4 + keyBuf.length + valBuf.length;
     const frame = Buffer.allocUnsafe(4 + bodyLen + 4);
     frame.writeUInt32LE(bodyLen, 0);
     frame.writeUInt8(op, 4);
-    frame.writeUInt32LE(keyBuf.length, 5);
-    frame.writeUInt32LE(valBuf.length, 9);
-    keyBuf.copy(frame, 13);
-    valBuf.copy(frame, 13 + keyBuf.length);
+    frame.writeBigUInt64LE(BigInt(expiresAt || 0), 5);
+    frame.writeUInt32LE(keyBuf.length, 13);
+    frame.writeUInt32LE(valBuf.length, 17);
+    keyBuf.copy(frame, 21);
+    valBuf.copy(frame, 21 + keyBuf.length);
     const body = frame.subarray(4, 4 + bodyLen);
     frame.writeUInt32LE(crc32(body), 4 + bodyLen);
     fs.writeSync(this.fd, frame);
@@ -41,16 +41,17 @@ export class WriteAheadLog {
   }
 
 
-  appendPut(key, val) {
+  appendPut(key, val, expiresAt = 0) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
     const v = Buffer.isBuffer(val) ? val : Buffer.from(String(val));
-    return this._writeFrame(OP_PUT, k, v);
+    return this._writeFrame(OP_PUT, k, v, expiresAt);
   }
 
   appendDel(key) {
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
     return this._writeFrame(OP_DEL, k, Buffer.alloc(0));
   }
+
 
   replayWithStats() {
     if (!fs.existsSync(this.filePath)) return { records: [], truncatedBytes: 0 };
@@ -78,15 +79,18 @@ export class WriteAheadLog {
         break;
       }
       const op = body.readUInt8(0);
-      const kLen = body.readUInt32LE(1);
-      const vLen = body.readUInt32LE(5);
-      if (9 + kLen + vLen !== bodyLen) {
+      const expiresAt = Number(body.readBigUInt64LE(1));
+      const kLen = body.readUInt32LE(9);
+      const vLen = body.readUInt32LE(13);
+      if (17 + kLen + vLen !== bodyLen) {
         if (this.strictRecovery) throw new CorruptionError(`Length header mismatch at ${pos}`);
         break;
       }
-      const key = Buffer.from(body.subarray(9, 9 + kLen));
-      const val = Buffer.from(body.subarray(9 + kLen, 9 + kLen + vLen));
-      out.push({ op, key, val });
+      if (op === OP_PUT || op === OP_DEL) {
+        const key = Buffer.from(body.subarray(17, 17 + kLen));
+        const val = Buffer.from(body.subarray(17 + kLen, 17 + kLen + vLen));
+        out.push({ op, key, val, expiresAt });
+      }
       pos = frameEnd;
       validEnd = frameEnd;
     }

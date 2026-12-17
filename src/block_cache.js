@@ -49,6 +49,10 @@ export class BlockCache {
     }
   }
 
+  has(key) {
+    return this.entries.has(key);
+  }
+
   stats() {
     const total = this.hits + this.misses;
     return {

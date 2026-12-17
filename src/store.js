@@ -1,4 +1,5 @@
 import { VaultEngine } from './engine.js';
+import { executeScan } from './range.js';
 
 
 export class VaultStore {
@@ -11,12 +12,11 @@ export class VaultStore {
     return this;
   }
 
-  set(key, value) {
+  set(key, value, opts = {}) {
     const val = Buffer.isBuffer(value) ? value : Buffer.from(String(value), 'utf8');
-    this.engine.put(String(key), val);
+    this.engine.put(String(key), val, opts);
     return true;
   }
-
 
   get(key, asString = true) {
     const val = this.engine.get(String(key));
@@ -31,25 +31,29 @@ export class VaultStore {
     return true;
   }
 
-  keys() {
-    const map = new Map();
-    const tables = this.engine.levelTables ? this.engine.levelTables.flat() : this.engine.sstables;
-    for (const sst of tables) {
-      for (const e of sst.reader.entries()) {
-        map.set(e.key.toString('utf8'), e);
-      }
-    }
-    for (const e of this.engine.mem.entries()) {
-      map.set(e.key.toString('utf8'), e);
-    }
-    return Array.from(map.values())
-      .filter((e) => !e.deleted)
-      .map((e) => e.key.toString('utf8'))
-      .sort();
+  keys(prefix = '') {
+    return this.scan({ prefix }).items.map((item) => item.key);
+  }
+
+  scan(opts = {}) {
+    const res = executeScan(this.engine, opts);
+    const asString = opts.asString !== false;
+    return {
+      items: res.items.map((e) => ({
+        key: e.key.toString('utf8'),
+        value: asString ? e.val.toString('utf8') : Buffer.from(e.val),
+        seq: e.seq
+      })),
+      nextCursor: res.nextCursor
+    };
   }
 
   flush() {
     return this.engine.flush();
+  }
+
+  compact(opts = {}) {
+    return this.engine.compact(opts);
   }
 
   stats() {

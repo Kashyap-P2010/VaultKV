@@ -2,6 +2,10 @@ export function mergeSortedEntries(sources, opts = {}) {
   const streams = sources.map((rows) => ({ rows, idx: 0 }));
   const out = [];
   const dropTombstones = Boolean(opts.dropTombstones);
+  const dropExpired = Boolean(opts.dropExpired);
+  const nowMs = opts.nowMs || Date.now();
+  const maxSeq = opts.maxSeq !== undefined ? opts.maxSeq : Number.MAX_SAFE_INTEGER;
+  const minSnapshotSeq = opts.minSnapshotSeq !== undefined ? opts.minSnapshotSeq : 0;
 
   while (true) {
     let minKey = null;
@@ -14,22 +18,39 @@ export function mergeSortedEntries(sources, opts = {}) {
     }
     if (!minKey) break;
 
-    let winner = null;
+    const versions = [];
     for (const st of streams) {
       while (st.idx < st.rows.length && Buffer.compare(st.rows[st.idx].key, minKey) === 0) {
-        const cand = st.rows[st.idx];
+        versions.push(st.rows[st.idx]);
         st.idx += 1;
-        if (!winner || (cand.seq || 0) > (winner.seq || 0)) {
-          winner = cand;
+      }
+    }
+    versions.sort((a, b) => (b.seq || 0) - (a.seq || 0));
+
+    if (opts.preserveSnapshots && minSnapshotSeq > 0) {
+      let keptVisible = false;
+      for (const v of versions) {
+        const s = v.seq || 0;
+        if (s > minSnapshotSeq) {
+          out.push(v);
+        } else if (!keptVisible) {
+          keptVisible = true;
+          const expired = v.expiresAt > 0 && v.expiresAt <= nowMs;
+          if (!((dropTombstones && v.deleted) || (dropExpired && expired))) {
+            out.push(v);
+          }
         }
       }
+      continue;
     }
 
-    if (winner) {
-      if (!(dropTombstones && winner.deleted) && winner.key.length > 0) {
-        out.push(winner);
-      }
+    const winner = versions.find((v) => (v.seq || 0) <= maxSeq);
+    if (!winner) continue;
+    const expired = winner.expiresAt > 0 && winner.expiresAt <= nowMs;
+    if ((dropTombstones && winner.deleted) || (dropExpired && expired)) {
+      continue;
     }
+    out.push(winner);
   }
   return out;
 }
