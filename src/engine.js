@@ -147,6 +147,19 @@ export class VaultEngine {
     return this.seq;
   }
 
+  latestKeySeq(key) {
+    const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    const m = this.mem.get(k);
+    if (m) return m.seq || 0;
+    for (const lvl of this.levelTables) {
+      for (let i = lvl.length - 1; i >= 0; i--) {
+        const hit = lvl[i].reader.get(k);
+        if (hit) return hit.seq || 0;
+      }
+    }
+    return 0;
+  }
+
   get(key, opts = {}) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
