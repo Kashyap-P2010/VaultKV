@@ -10,3 +10,5 @@ Zero-dependency embedded LSM-tree key-value storage engine for Node.js (`>=18`).
 ```bash
 npm test
 ```
+
+- **Compactor (`src/compactor.js`)**: Multi-level overlap compaction with tombstone preservation

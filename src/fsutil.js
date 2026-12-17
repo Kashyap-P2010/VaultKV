@@ -26,3 +26,7 @@ export function cleanTempFiles(dir) {
   }
   return removed;
 }
+
+export function safeUnlink(filePath) {
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+}

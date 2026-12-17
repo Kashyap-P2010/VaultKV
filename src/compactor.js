@@ -23,6 +23,7 @@ export class Compactor {
   needsCompaction() {
     const lvls = this.manifest.state.levels;
     if (lvls[0].length >= this.l0Trigger) return true;
+    if (lvls[1] && lvls[1].length >= this.l1Trigger) return true;
     return false;
   }
 
@@ -56,8 +57,8 @@ export class Compactor {
       }
       return overlaps(Buffer.from(t.minKey, 'base64'), Buffer.from(t.maxKey, 'base64'), minKey, maxKey);
     });
-// todo: add rate limiter token bucket on L1->L2 background compactions
 
+// todo: add rate limiter token bucket on L1->L2 background compactions
     const inputs = [...srcTables, ...overlappingDst];
     const sources = inputs.map((t) => this._loadRows(t));
 
@@ -112,6 +113,9 @@ export class Compactor {
     const runs = [];
     if ((this.manifest.state.levels[0] || []).length > 0) {
       runs.push(this.compactLevel(0, opts));
+    }
+    if ((this.manifest.state.levels[1] || []).length >= this.l1Trigger || opts.full) {
+      if ((this.manifest.state.levels[1] || []).length > 0) runs.push(this.compactLevel(1, opts));
     }
     return runs;
   }
