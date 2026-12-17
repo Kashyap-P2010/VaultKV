@@ -4,6 +4,7 @@ import { ChecksumError, CorruptionError } from './errors.js';
 
 export const OP_PUT = 1;
 export const OP_DEL = 2;
+export const OP_BATCH = 3;
 
 
 export class WriteAheadLog {
@@ -53,6 +54,25 @@ export class WriteAheadLog {
   }
 
 
+  appendBatch(items) {
+    const parts = [Buffer.allocUnsafe(4)];
+    parts[0].writeUInt32LE(items.length, 0);
+    for (const item of items) {
+      const k = Buffer.isBuffer(item.key) ? item.key : Buffer.from(String(item.key));
+      const v = item.type === 'DEL'
+        ? Buffer.alloc(0)
+        : (Buffer.isBuffer(item.val) ? item.val : Buffer.from(String(item.val)));
+      const hdr = Buffer.allocUnsafe(17);
+      hdr.writeUInt8(item.type === 'DEL' ? OP_DEL : OP_PUT, 0);
+      hdr.writeBigUInt64LE(BigInt(item.expiresAt || 0), 1);
+      hdr.writeUInt32LE(k.length, 9);
+      hdr.writeUInt32LE(v.length, 13);
+      parts.push(hdr, k, v);
+    }
+    const payload = Buffer.concat(parts);
+    return this._writeFrame(OP_BATCH, payload, Buffer.alloc(0), 0);
+  }
+
   replayWithStats() {
     if (!fs.existsSync(this.filePath)) return { records: [], truncatedBytes: 0 };
     const buf = fs.readFileSync(this.filePath);
@@ -90,6 +110,23 @@ export class WriteAheadLog {
         const key = Buffer.from(body.subarray(17, 17 + kLen));
         const val = Buffer.from(body.subarray(17 + kLen, 17 + kLen + vLen));
         out.push({ op, key, val, expiresAt });
+      } else if (op === OP_BATCH) {
+        const b = body.subarray(17, 17 + kLen);
+        const count = b.readUInt32LE(0);
+        let p = 4;
+        const ops = [];
+        for (let i = 0; i < count; i++) {
+          const subOp = b.readUInt8(p);
+          const subExp = Number(b.readBigUInt64LE(p + 1));
+          const skLen = b.readUInt32LE(p + 9);
+          const svLen = b.readUInt32LE(p + 13);
+          p += 17;
+          const sk = Buffer.from(b.subarray(p, p + skLen));
+          const sv = Buffer.from(b.subarray(p + skLen, p + skLen + svLen));
+          p += skLen + svLen;
+          ops.push({ op: subOp, key: sk, val: sv, expiresAt: subExp });
+        }
+        out.push({ op, ops });
       }
       pos = frameEnd;
       validEnd = frameEnd;

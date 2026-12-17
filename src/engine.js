@@ -7,6 +7,7 @@ import { SSTableBuilder, SSTableReader } from './sstable.js';
 import { BlockCache } from './block_cache.js';
 import { Manifest } from './manifest.js';
 import { Compactor } from './compactor.js';
+import { WriteBatch } from './write_batch.js';
 
 
 function normalizeEntryExpiry(entry, nowMs) {
@@ -96,7 +97,13 @@ export class VaultEngine {
           } else if (rec.op === OP_DEL) {
             this.seq += 1;
             this.mem.del(rec.key, this.seq);
+          } else if (rec.op === 3 && rec.ops) {
+          for (const sub of rec.ops) {
+            this.seq += 1;
+            if (sub.op === OP_PUT) this.mem.put(sub.key, sub.val, this.seq, sub.expiresAt || 0);
+            else if (sub.op === OP_DEL) this.mem.del(sub.key, this.seq);
           }
+        }
         }
       } finally {
         readerWal.close();
@@ -202,6 +209,31 @@ export class VaultEngine {
     const runs = this.compactor.compactAll(compOpts);
     this._reloadTablesFromManifest();
     return runs;
+  }
+
+  applyBatch(ops) {
+    if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
+    const items = ops instanceof WriteBatch ? ops.ops : ops;
+    if (!Array.isArray(items) || items.length === 0) return this.seq;
+    this.wal.appendBatch(items);
+    const events = [];
+    for (const op of items) {
+      this.seq += 1;
+      const k = Buffer.isBuffer(op.key) ? Buffer.from(op.key) : Buffer.from(String(op.key));
+      if (op.type === 'DEL') {
+        this.mem.del(k, this.seq);
+        events.push({ op: 'DEL', key: k, seq: this.seq });
+      } else {
+        const v = Buffer.isBuffer(op.val) ? Buffer.from(op.val) : Buffer.from(String(op.val));
+        const exp = op.expiresAt || 0;
+        this.mem.put(k, v, this.seq, exp);
+        events.push({ op: 'PUT', key: k, val: v, seq: this.seq });
+      }
+    }
+    this.manifest.state.nextSeq = this.seq;
+    this.manifest.save();
+    if (this.mem.byteSize >= this.flushThreshold) this.flush();
+    return this.seq;
   }
 
 
