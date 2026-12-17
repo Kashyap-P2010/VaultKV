@@ -45,3 +45,19 @@ test('ttl keys expire lazily on reads and flush through compaction', async () =>
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 30 });
   }
 });
+
+test('range cursor paginates large keysets cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-cur-'));
+  try {
+    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    for (let i = 1; i <= 5; i++) eng.put(`k:${i}`, `v:${i}`);
+    const p1 = executeScan(eng, { prefix: 'k:', limit: 2 });
+    assert.equal(p1.items.length, 2);
+    assert.ok(p1.nextCursor);
+    const p2 = executeScan(eng, { prefix: 'k:', limit: 2, cursor: p1.nextCursor });
+    assert.deepEqual(p2.items.map((e) => e.key.toString()), ['k:3', 'k:4']);
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
