@@ -145,7 +145,6 @@ export class SSTableReader {
     this.bloom = null;
     this.dataEnd = 0;
   }
-// todo: support configurable zstd/lz4 block compression for cold levels
 
   open() {
     this.buf = fs.readFileSync(this.filePath);
@@ -157,6 +156,7 @@ export class SSTableReader {
     const indexOffset = Number(footer.readBigUInt64LE(0));
     const indexLen = footer.readUInt32LE(8);
     const bloomLen = footer.readUInt32LE(12);
+// todo: support configurable zstd/lz4 block compression for cold levels
     const expectedCrc = footer.readUInt32LE(16);
     const actualCrc = crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen));
     if (expectedCrc !== actualCrc) {
@@ -269,6 +269,28 @@ export class SSTableReader {
       if (cmp > 0) break;
       prevKey = res.entry.key;
       pos = res.nextOffset;
+    }
+    return null;
+  }
+
+  getAtSeq(key, maxSeq) {
+    const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    if (this.bloom && !this.bloom.mightContain(k)) return null;
+    for (const meta of this.index) {
+      if (Buffer.compare(meta.key, k) < 0) continue;
+      const blockBuf = this._loadBlock(meta);
+      const { entriesEnd } = this._decodeBlock(blockBuf);
+      let pos = 0;
+      let prevKey = Buffer.alloc(0);
+      while (pos < entriesEnd) {
+        const res = this._readRecord(blockBuf, pos, prevKey);
+        const cmp = Buffer.compare(res.entry.key, k);
+        if (cmp === 0 && res.entry.seq <= maxSeq) return res.entry;
+        if (cmp > 0) return null;
+        prevKey = res.entry.key;
+        pos = res.nextOffset;
+      }
+      return null;
     }
     return null;
   }

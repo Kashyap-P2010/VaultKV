@@ -39,7 +39,7 @@ export function executeScan(engine, opts = {}) {
     }
     if (gte && Buffer.compare(e.key, gte) < 0) continue;
     if (gt && Buffer.compare(e.key, gt) <= 0) continue;
-    const effLte = opts.lt ? null : lte;
+    const effLte = lt ? null : lte;
     const effLt = opts.lt ? toBuf(opts.lt) : lt;
     if (effLte && Buffer.compare(e.key, effLte) > 0) continue;
     if (effLt && Buffer.compare(e.key, effLt) >= 0) continue;
