@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { VaultEngine } from '../src/engine.js';
+import { WriteBatch } from '../src/write_batch.js';
+import { OP_BATCH } from '../src/wal.js';
+
+
+test('write batch commits multiple keys atomically across wal reopen', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-batch-'));
+  try {
+    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    assert.equal(OP_BATCH, 3);
+    const b = new WriteBatch().put('a', '1').put('b', '2').del('a');
+    eng.applyBatch(b);
+    assert.equal(eng.get('a'), null);
+    assert.equal(eng.get('b').toString(), '2');
+    eng.close();
+
+    const eng2 = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    assert.equal(eng2.get('b').toString(), '2');
+    eng2.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
