@@ -78,3 +78,8 @@ test('transaction reads own staged writes before commit', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('WriteBatch estimates byte footprint cleanly', () => {
+  const b = new WriteBatch().put('hello', 'world').del('bye');
+  assert.equal(b.estimatedBytes(), 13);
+});
