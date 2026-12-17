@@ -58,8 +58,8 @@ export class Compactor {
       return overlaps(Buffer.from(t.minKey, 'base64'), Buffer.from(t.maxKey, 'base64'), minKey, maxKey);
     });
 
-// todo: add rate limiter token bucket on L1->L2 background compactions
     const inputs = [...srcTables, ...overlappingDst];
+// todo: add rate limiter token bucket on L1->L2 background compactions
     const sources = inputs.map((t) => this._loadRows(t));
 
     let hasNoLowerOverlap = true;
@@ -75,7 +75,9 @@ export class Compactor {
 
     const dropAllowed = hasNoLowerOverlap;
     const merged = mergeSortedEntries(sources, {
-      dropTombstones: dropAllowed
+      dropTombstones: dropAllowed,
+      dropExpired: dropAllowed,
+      nowMs: opts.nowMs || Date.now()
     });
     const removeIds = inputs.map((t) => t.id);
     const addedMetas = [];

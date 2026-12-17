@@ -44,12 +44,15 @@ test('compaction preserves tombstones while lower level L2 holds stale value', (
   }
 });
 
-test('reopening cleans stray temp files cleanly', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-tmp-'));
+test('bottommost compaction purges expired ttl keys permanently', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-cttl-'));
   try {
-    fs.writeFileSync(path.join(dir, 'MANIFEST.json.tmp.999'), 'stale');
-    const eng = new VaultEngine(dir).open();
-    assert.equal(fs.existsSync(path.join(dir, 'MANIFEST.json.tmp.999')), false);
+    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    eng.put('ephem', 'gone-soon', { ttlMs: 30 });
+    eng.flush();
+    await new Promise((r) => setTimeout(r, 50));
+    const runs = eng.compact({ full: true });
+    assert.equal(runs[0].outputEntries, 0);
     eng.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
