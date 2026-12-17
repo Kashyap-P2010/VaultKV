@@ -76,3 +76,21 @@ test('store stats track repaired wal bytes cleanly', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('store watch listener fires on put batch and delete events', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-watch-'));
+  try {
+    const db = new VaultStore(dir).open();
+    const seen = [];
+    const unsub = db.watch('acc:', (ev) => seen.push(ev.op + ':' + ev.key));
+    db.set('acc:1', 'open');
+    db.set('other', 'skip');
+    db.del('acc:1');
+    unsub();
+    db.set('acc:2', 'after-unsub');
+    assert.deepEqual(seen, ['PUT:acc:1', 'DEL:acc:1']);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

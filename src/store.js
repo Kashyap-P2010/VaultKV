@@ -1,5 +1,7 @@
 import { VaultEngine } from './engine.js';
 import { executeScan } from './range.js';
+import { WriteBatch } from './write_batch.js';
+import { VaultTransaction } from './txn.js';
 
 
 export class VaultStore {
@@ -17,6 +19,7 @@ export class VaultStore {
     this.engine.put(String(key), val, opts);
     return true;
   }
+
 
   get(key, asString = true) {
     const val = this.engine.get(String(key));
@@ -46,6 +49,59 @@ export class VaultStore {
       })),
       nextCursor: res.nextCursor
     };
+  }
+
+  batch() {
+    return new WriteBatch();
+  }
+
+  commitBatch(batch) {
+    return this.engine.applyBatch(batch);
+  }
+
+  snapshot() {
+    return this.engine.snapshot();
+  }
+
+  beginTransaction() {
+    const snap = this.engine.snapshot();
+    const tx = new VaultTransaction(this.engine, snap.seq);
+    tx._snapId = snap.id;
+    return tx;
+  }
+
+  transaction(fn, retries = 3) {
+    let attempts = 0;
+    while (true) {
+      const tx = this.beginTransaction();
+      try {
+        const result = fn(tx);
+        tx.commit();
+        return result;
+      } catch (err) {
+        tx.rollback();
+        if (err && err.code === 'ERR_CONFLICT' && attempts < retries) {
+          attempts += 1;
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  watch(prefixOrKey, listener) {
+    const prefix = prefixOrKey ? String(prefixOrKey) : '';
+    return this.engine.onChange((ev) => {
+      const k = ev.key.toString('utf8');
+      if (!prefix || k.startsWith(prefix)) {
+        listener({
+          op: ev.op,
+          key: k,
+          value: ev.val ? ev.val.toString('utf8') : null,
+          seq: ev.seq
+        });
+      }
+    });
   }
 
   flush() {

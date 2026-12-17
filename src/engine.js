@@ -39,6 +39,7 @@ export class VaultEngine {
     this.walSeq = 1;
     this.bloomSkips = 0;
     this._opened = false;
+    this._watchers = new Set();
     this.snapshots = new SnapshotManager(this);
   }
 
@@ -129,6 +130,7 @@ export class VaultEngine {
     this.wal.appendPut(k, v, expiresAt);
     this.seq += 1;
     this.mem.put(k, v, this.seq, expiresAt);
+    this._emitChange([{ op: 'PUT', key: k, val: v, seq: this.seq }]);
     if (this.mem.byteSize >= this.flushThreshold) {
       this.flush();
     }
@@ -141,6 +143,7 @@ export class VaultEngine {
     this.wal.appendDel(k);
     this.seq += 1;
     this.mem.del(k, this.seq);
+    this._emitChange([{ op: 'DEL', key: k, seq: this.seq }]);
     if (this.mem.byteSize >= this.flushThreshold) {
       this.flush();
     }
@@ -249,12 +252,25 @@ export class VaultEngine {
     }
     this.manifest.state.nextSeq = this.seq;
     this.manifest.save();
+    this._emitChange(events);
     if (this.mem.byteSize >= this.flushThreshold) this.flush();
     return this.seq;
   }
 
   snapshot() {
     return this.snapshots.acquire(this.seq);
+  }
+
+  onChange(fn) {
+    this._watchers.add(fn);
+    return () => this._watchers.delete(fn);
+  }
+
+  _emitChange(events) {
+    if (this._watchers.size === 0) return;
+    for (const fn of this._watchers) {
+      for (const ev of events) fn(ev);
+    }
   }
 
 
