@@ -8,6 +8,7 @@ import { BlockCache } from './block_cache.js';
 import { Manifest } from './manifest.js';
 import { Compactor } from './compactor.js';
 import { WriteBatch } from './write_batch.js';
+import { SnapshotManager } from './txn.js';
 
 
 function normalizeEntryExpiry(entry, nowMs) {
@@ -38,6 +39,7 @@ export class VaultEngine {
     this.walSeq = 1;
     this.bloomSkips = 0;
     this._opened = false;
+    this.snapshots = new SnapshotManager(this);
   }
 
   _sstPath(id) {
@@ -148,8 +150,9 @@ export class VaultEngine {
   get(key, opts = {}) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    const maxSeq = opts && opts.seq !== undefined ? opts.seq : Number.MAX_SAFE_INTEGER;
     const nowMs = Date.now();
-    const memHit = this.mem.get(k);
+    const memHit = this.mem.get(k, maxSeq);
     if (memHit) {
       if (memHit.deleted) return null;
       return normalizeEntryExpiry(memHit, nowMs) ? memHit.val : null;
@@ -161,7 +164,7 @@ export class VaultEngine {
           this.bloomSkips += 1;
           continue;
         }
-        const hit = rd.get(k);
+        const hit = rd.getAtSeq ? rd.getAtSeq(k, maxSeq) : rd.get(k);
         if (hit) {
           if (hit.deleted) return null;
           return normalizeEntryExpiry(hit, nowMs) ? hit.val : null;
@@ -206,6 +209,7 @@ export class VaultEngine {
   compact(opts = {}) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
     const compOpts = { ...opts };
+    compOpts.minSnapshotSeq = this.snapshots.oldestSeq();
     const runs = this.compactor.compactAll(compOpts);
     this._reloadTablesFromManifest();
     return runs;
@@ -236,6 +240,10 @@ export class VaultEngine {
     return this.seq;
   }
 
+  snapshot() {
+    return this.snapshots.acquire(this.seq);
+  }
+
 
 
   stats() {
@@ -253,6 +261,7 @@ export class VaultEngine {
   }
 
   close() {
+    if (this.snapshots) this.snapshots.clear();
     if (this.wal) {
       this.wal.close();
       this.wal = null;

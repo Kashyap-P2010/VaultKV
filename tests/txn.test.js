@@ -26,3 +26,19 @@ test('write batch commits multiple keys atomically across wal reopen', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('mvcc snapshot isolates reads from subsequent mutations', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-snap-'));
+  try {
+    const eng = new VaultEngine(dir, { flushThreshold: 4096 }).open();
+    eng.put('counter', '10');
+    const snap = eng.snapshot();
+    eng.put('counter', '25');
+    assert.equal(snap.get('counter').toString(), '10');
+    assert.equal(eng.get('counter').toString(), '25');
+    snap.release();
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
