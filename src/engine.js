@@ -9,6 +9,14 @@ import { Manifest } from './manifest.js';
 import { Compactor } from './compactor.js';
 
 
+function normalizeEntryExpiry(entry, nowMs) {
+  if (!entry) return null;
+  if (entry.expiresAt && entry.expiresAt > 0 && entry.expiresAt <= nowMs) {
+    return null;
+  }
+  return entry;
+}
+
 export class VaultEngine {
   constructor(dir, opts = {}) {
     if (!dir) throw new VaultError('Storage directory is required', 'ERR_INVALID_ARG');
@@ -84,7 +92,7 @@ export class VaultEngine {
         for (const rec of readerWal.replay()) {
           if (rec.op === OP_PUT) {
             this.seq += 1;
-            this.mem.put(rec.key, rec.val, this.seq);
+            this.mem.put(rec.key, rec.val, this.seq, rec.expiresAt || 0);
           } else if (rec.op === OP_DEL) {
             this.seq += 1;
             this.mem.del(rec.key, this.seq);
@@ -102,13 +110,16 @@ export class VaultEngine {
     return this;
   }
 
-  put(key, val) {
+  put(key, val, opts = {}) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
+    const ttlMs = opts && opts.ttlMs !== undefined ? opts.ttlMs : 0;
+    const expiresAt = ttlMs > 0 ? (Date.now() + ttlMs) : (ttlMs < 0 ? 1 : 0);
+    if (ttlMs < 0) return this.del(key);
     const k = Buffer.isBuffer(key) ? Buffer.from(key) : Buffer.from(String(key));
     const v = Buffer.isBuffer(val) ? Buffer.from(val) : Buffer.from(String(val));
-    this.wal.appendPut(k, v);
+    this.wal.appendPut(k, v, expiresAt);
     this.seq += 1;
-    this.mem.put(k, v, this.seq);
+    this.mem.put(k, v, this.seq, expiresAt);
     if (this.mem.byteSize >= this.flushThreshold) {
       this.flush();
     }
@@ -127,13 +138,14 @@ export class VaultEngine {
     return this.seq;
   }
 
-  get(key) {
+  get(key, opts = {}) {
     if (!this._opened) throw new VaultError('Engine is closed', 'ERR_CLOSED');
     const k = Buffer.isBuffer(key) ? key : Buffer.from(String(key));
+    const nowMs = Date.now();
     const memHit = this.mem.get(k);
     if (memHit) {
       if (memHit.deleted) return null;
-      return memHit.val;
+      return normalizeEntryExpiry(memHit, nowMs) ? memHit.val : null;
     }
     for (const lvl of this.levelTables) {
       for (let i = lvl.length - 1; i >= 0; i--) {
@@ -145,7 +157,7 @@ export class VaultEngine {
         const hit = rd.get(k);
         if (hit) {
           if (hit.deleted) return null;
-          return hit.val;
+          return normalizeEntryExpiry(hit, nowMs) ? hit.val : null;
         }
       }
     }
