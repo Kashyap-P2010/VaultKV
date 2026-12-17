@@ -61,3 +61,20 @@ test('optimistic transaction detects concurrent modification conflicts', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('transaction reads own staged writes before commit', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-tx2-'));
+  try {
+    const eng = new VaultEngine(dir).open();
+    const snap = eng.snapshot();
+    const tx = new VaultTransaction(eng, snap.seq);
+    tx._snapId = snap.id;
+    tx.put('x', '42');
+    assert.equal(tx.get('x').toString(), '42');
+    tx.commit();
+    assert.equal(eng.get('x').toString(), '42');
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
