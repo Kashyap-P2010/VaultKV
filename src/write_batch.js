@@ -21,6 +21,10 @@ export class WriteBatch {
     return this.ops.length;
   }
 
+  estimatedBytes() {
+    return this.ops.reduce((sum, op) => sum + String(op.key).length + (op.val ? op.val.length : 0), 0);
+  }
+
   clear() {
     this.ops = [];
   }

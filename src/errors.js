@@ -28,3 +28,9 @@ export class CorruptionError extends VaultError {
     super(`Storage corruption: ${reason}`, 'ERR_CORRUPTION');
   }
 }
+
+export class ConflictError extends VaultError {
+  constructor(reason) {
+    super(reason, 'ERR_CONFLICT');
+  }
+}
