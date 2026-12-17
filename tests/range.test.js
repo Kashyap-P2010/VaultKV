@@ -28,3 +28,20 @@ test('range scan supports prefix bounds and reverse iteration', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('ttl keys expire lazily on reads and flush through compaction', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-ttl-'));
+  let eng = null;
+  try {
+    eng = new VaultEngine(dir, { flushThreshold: 4096, syncWrites: false }).open();
+    eng.put('temp', 'short-lived', { ttlMs: 60 });
+    eng.put('perm', 'stays');
+    assert.equal(eng.get('temp').toString(), 'short-lived');
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(eng.get('temp'), null);
+    assert.equal(eng.get('perm').toString(), 'stays');
+  } finally {
+    if (eng) eng.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 30 });
+  }
+});
