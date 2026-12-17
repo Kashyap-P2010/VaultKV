@@ -49,7 +49,7 @@ export class MemTable {
     if (cand && Buffer.compare(cand.key, k) === 0) {
       cand.history = cand.history || [{ val: cand.val, seq: cand.seq, deleted: cand.deleted, expiresAt: cand.expiresAt }];
       cand.history.unshift({ val: v, seq, deleted, expiresAt });
-      if (cand.history.length > 32) cand.history.pop();
+      if (cand.history.length > 64) cand.history.pop();
       if (seq >= cand.seq) {
         const prevLen = cand.val.length;
         cand.val = v;
