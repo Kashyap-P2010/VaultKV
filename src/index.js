@@ -2,6 +2,9 @@ const IDX_PREFIX = '_idx:';
 
 function normalizeIndexedValues(raw) {
   if (raw === undefined || raw === null) return [];
+  if (Array.isArray(raw)) {
+    return raw.filter((x) => x !== undefined && x !== null && String(x).length > 0).map((x) => String(x));
+  }
   const s = String(raw);
   return s.length > 0 ? [s] : [];
 }
@@ -105,5 +108,28 @@ export class IndexManager {
       out.push({ key: pk, doc: this._parseDoc(rawDoc) || rawDoc });
     }
     return out;
+  }
+
+  rebuild(prefix = '') {
+    const existing = this.store.scan({ prefix: '_idx:' }).items;
+    const docs = this.store.scan({ prefix }).items.filter((it) => !it.key.startsWith('_idx:'));
+    const batch = this.store.batch();
+    for (const stale of existing) {
+      batch.del(stale.key);
+    }
+    let indexed = 0;
+    for (const row of docs) {
+      const parsed = this._parseDoc(row.value);
+      if (!parsed) continue;
+      for (const [idxName, extractor] of this.indexes.entries()) {
+        const vals = normalizeIndexedValues(extractor(parsed, row.key));
+        for (const v of vals) {
+          batch.put(this._indexKey(idxName, v, row.key), row.key);
+          indexed += 1;
+        }
+      }
+    }
+    if (batch.length > 0) this.store.commitBatch(batch);
+    return indexed;
   }
 }

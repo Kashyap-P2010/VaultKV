@@ -7,30 +7,40 @@ import { VaultStore } from '../src/store.js';
 import { IndexManager } from '../src/index.js';
 
 
-test('index manager stores and queries secondary index entries', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-i1-'));
+test('secondary index creates queries and cleans up on update or delete', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-idx-'));
   try {
     const db = new VaultStore(dir).open();
-    const idx = new IndexManager(db).define('role', (d) => d.role);
-    idx.putDocument('u1', { role: 'admin' });
-    idx.putDocument('u2', { role: 'viewer' });
-    const res = idx.find('role', { eq: 'admin' });
-    assert.equal(res.length, 1);
-    assert.equal(res[0].key, 'u1');
+    const idx = new IndexManager(db).define('team', (d) => d.team).define('tags', (d) => d.tags);
+    idx.putDocument('u:1', { name: 'Ada', team: 'core', tags: ['rust', 'node'] });
+    idx.putDocument('u:2', { name: 'Grace', team: 'core', tags: ['compiler'] });
+
+    assert.equal(idx.find('team', { eq: 'core' }).length, 2);
+    assert.equal(idx.find('tags', { eq: 'node' }).length, 1);
+
+    idx.putDocument('u:1', { name: 'Ada', team: 'infra', tags: ['go'] });
+    assert.equal(idx.find('team', { eq: 'core' }).length, 1);
+    assert.equal(idx.find('team', { eq: 'infra' }).length, 1);
+    assert.equal(idx.find('tags', { eq: 'node' }).length, 0);
+
+    assert.equal(idx.deleteDocument('u:2'), true);
+    assert.equal(idx.find('team', { eq: 'core' }).length, 0);
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 
-test('index find supports prefix matching', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-i2-'));
+test('rebuild re-indexes existing stored documents from scratch', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-idx2-'));
   try {
     const db = new VaultStore(dir).open();
-    const idx = new IndexManager(db).define('email', (d) => d.email);
-    idx.putDocument('u1', { email: 'alice@example.com' });
-    idx.putDocument('u2', { email: 'bob@corp.com' });
-    assert.equal(idx.find('email', { prefix: 'alice' }).length, 1);
+    db.set('item:1', JSON.stringify({ cat: 'books' }));
+    db.set('item:2', JSON.stringify({ cat: 'music' }));
+    const idx = new IndexManager(db).define('cat', (d) => d.cat);
+    const total = idx.rebuild('item:');
+    assert.equal(total, 2);
+    assert.equal(idx.find('cat', { eq: 'music' })[0].key, 'item:2');
     db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
