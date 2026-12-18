@@ -22,3 +22,17 @@ test('index manager stores and queries secondary index entries', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('index find supports prefix matching', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-i2-'));
+  try {
+    const db = new VaultStore(dir).open();
+    const idx = new IndexManager(db).define('email', (d) => d.email);
+    idx.putDocument('u1', { email: 'alice@example.com' });
+    idx.putDocument('u2', { email: 'bob@corp.com' });
+    assert.equal(idx.find('email', { prefix: 'alice' }).length, 1);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

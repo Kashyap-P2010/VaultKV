@@ -1,7 +1,7 @@
 {
   "name": "vaultkv",
-  "version": "0.7.0",
-  "description": "Embedded LSM-tree storage engine with Atomic Batches, TTL, Compaction, and WAL",
+  "version": "0.8.0",
+  "description": "Embedded LSM-tree storage engine with MVCC, Secondary Indexes, TTL, and WAL",
   "type": "module",
   "main": "./src/store.js",
   "scripts": {
@@ -12,8 +12,8 @@
     "kv",
     "storage-engine",
     "lsm",
-    "writebatch",
-    "ttl",
+    "mvcc",
+    "indexes",
     "wal"
   ],
   "engines": {
@@ -22,6 +22,6 @@
   "exports": {
     ".": "./src/store.js",
     "./engine": "./src/engine.js",
-    "./batch": "./src/write_batch.js"
+    "./index": "./src/index.js"
   }
 }
