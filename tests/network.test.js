@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { VaultStore } from '../src/store.js';
 import { VaultServer } from '../src/server.js';
+import { VaultClient } from '../src/client.js';
 import { encodeFrame, FrameDecoder, FRAME_MAGIC } from '../src/protocol.js';
 
 
@@ -24,23 +25,26 @@ test('frame decoder handles 1-byte fragmentation and coalesced multi-frame packe
   assert.equal(parsed[1].cmd, 'GET');
 });
 
-test('tcp server handles framed ping set and get over raw socket', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-srv-'));
+test('tcp server and client perform concurrent set get del and scan', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-net-'));
   const db = new VaultStore(dir).open();
   const srv = new VaultServer(db, { host: '127.0.0.1', port: 0 });
   try {
     const addr = await srv.listen();
-    const sock = net.createConnection({ host: '127.0.0.1', port: addr.port });
-    await new Promise((r) => sock.once('connect', r));
-    const dec = new FrameDecoder();
-    const out = [];
-    sock.on('data', (c) => out.push(...dec.push(c)));
-    sock.write(encodeFrame(1, 'SET', { key: 'srv', value: 'ok' }));
-    sock.write(encodeFrame(2, 'GET', { key: 'srv' }));
-    await new Promise((r) => setTimeout(r, 60));
-    assert.equal(out.length, 2);
-    assert.equal(out[1].payload.value, 'ok');
-    sock.destroy();
+    const cli = new VaultClient({ host: '127.0.0.1', port: addr.port });
+    await cli.connect();
+    assert.equal(await cli.ping(), true);
+    await Promise.all([
+      cli.set('p:1', 'alpha'),
+      cli.set('p:2', 'beta'),
+      cli.set('p:3', 'gamma')
+    ]);
+    assert.equal(await cli.get('p:2'), 'beta');
+    assert.equal(await cli.del('p:2'), true);
+    const scanned = await cli.scan({ prefix: 'p:' });
+    const rows = Array.isArray(scanned) ? scanned : scanned.items;
+    assert.equal(rows.length, 2);
+    await cli.close();
   } finally {
     await srv.close();
     db.close();
