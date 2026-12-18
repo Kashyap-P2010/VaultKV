@@ -40,6 +40,19 @@ export class IndexManager {
     const obj = this._parseDoc(doc);
     const batch = this.store.batch();
 
+    const prevRaw = this.store.get(pk);
+    if (prevRaw !== null) {
+      const prevDoc = this._parseDoc(prevRaw);
+      if (prevDoc) {
+        for (const [idxName, extractor] of this.indexes.entries()) {
+          const oldVals = normalizeIndexedValues(extractor(prevDoc, pk));
+          for (const ov of oldVals) {
+            batch.del(this._indexKey(idxName, ov, pk));
+          }
+        }
+      }
+    }
+
     batch.put(pk, payload, opts);
     if (obj) {
       for (const [idxName, extractor] of this.indexes.entries()) {

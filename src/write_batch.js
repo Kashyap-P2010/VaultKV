@@ -12,6 +12,10 @@ export class WriteBatch {
     return this;
   }
 
+  isEmpty() {
+    return this.ops.length === 0;
+  }
+
   del(key) {
     this.ops.push({ type: 'DEL', key, val: Buffer.alloc(0), expiresAt: 0 });
     return this;
