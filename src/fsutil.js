@@ -27,6 +27,10 @@ export function cleanTempFiles(dir) {
   return removed;
 }
 
+export function ensureDir(dirPath) {
+  fs.mkdirSync(dirPath, { recursive: true });
+}
+
 export function safeUnlink(filePath) {
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
 }
