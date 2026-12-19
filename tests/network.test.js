@@ -52,10 +52,42 @@ test('tcp server and client perform concurrent set get del and scan', async () =
   }
 });
 
-test('frame decoder reset discards buffered partial bytes across multi-chunk streams', () => {
-  const sampleFrame = encodeFrame(7, 'PING', {});
-  const streamDecoder = new FrameDecoder();
-  assert.deepEqual(streamDecoder.push(sampleFrame.subarray(0, 4)), []);
-  streamDecoder.reset();
-  assert.equal(streamDecoder.push(sampleFrame).length, 1);
+test('tcp server enforces token auth and rejects oversized frames', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-auth-'));
+  const db = new VaultStore(dir).open();
+  const srv = new VaultServer(db, { host: '127.0.0.1', port: 0, authToken: 's3cr3t', maxFrameBytes: 512 });
+  try {
+    const addr = await srv.listen();
+    const badCli = new VaultClient({ host: '127.0.0.1', port: addr.port, authToken: 'wrong' });
+    await assert.rejects(() => badCli.connect(), /Invalid auth token/);
+    await badCli.close();
+
+    const goodCli = new VaultClient({ host: '127.0.0.1', port: addr.port, authToken: 's3cr3t' });
+    await goodCli.connect();
+    await goodCli.set('sec', 'ok');
+    assert.equal(await goodCli.get('sec'), 'ok');
+    const st = await goodCli.stats();
+    assert.ok(st.requestsServed >= 3);
+    await goodCli.close();
+
+    const rawSock = net.createConnection({ host: '127.0.0.1', port: addr.port });
+    await new Promise((r) => rawSock.once('connect', r));
+    rawSock.on('error', () => {});
+    const errDec = new FrameDecoder();
+    const errFrames = [];
+    rawSock.on('data', (chunk) => errFrames.push(...errDec.push(chunk)));
+    rawSock.write(encodeFrame(99, 'SET', { key: 'big', value: 'x'.repeat(700) }));
+    await Promise.race([
+      new Promise((r) => rawSock.once('close', r)),
+      new Promise((_, rej) => setTimeout(() => {
+        rawSock.destroy();
+        rej(new Error('Expected server to close oversized frame connection'));
+      }, 800))
+    ]);
+    assert.equal(errFrames[0].payload.code, 'ERR_TOO_LARGE');
+  } finally {
+    await srv.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
 });

@@ -29,6 +29,9 @@ export class VaultClient {
         resolve();
       });
     });
+    if (this.authToken) {
+      await this.request('AUTH', { token: this.authToken });
+    }
     return this;
   }
 

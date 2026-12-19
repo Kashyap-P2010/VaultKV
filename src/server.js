@@ -1,4 +1,5 @@
 import net from 'node:net';
+import crypto from 'node:crypto';
 import { encodeFrame, FrameDecoder } from './protocol.js';
 
 
@@ -9,10 +10,27 @@ export class VaultServer {
     this.port = opts.port !== undefined ? opts.port : 0;
     this.sockets = new Set();
     this.server = null;
+    this.authToken = opts.authToken || null;
+    this.idleTimeoutMs = opts.idleTimeoutMs || 0;
+    this.maxFrameBytes = opts.maxFrameBytes || 1048576;
+    this.requestsServed = 0;
+    this.bytesReceived = 0;
   }
 
   _dispatch(cmd, payload, state) {
+    if (this.authToken && cmd !== 'AUTH' && cmd !== 'PING' && !state.authed) {
+      return { ok: false, error: 'Authentication required', code: 'ERR_AUTH' };
+    }
     switch (cmd) {
+      case 'AUTH': {
+        const supplied = Buffer.from(String(payload.token || ''));
+        const expected = Buffer.from(String(this.authToken || ''));
+        if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
+          return { ok: false, error: 'Invalid auth token', code: 'ERR_AUTH' };
+        }
+        state.authed = true;
+        return { ok: true, authed: true };
+      }
       case 'PING':
         return { ok: true, pong: true };
       case 'SET': {
@@ -57,11 +75,16 @@ export class VaultServer {
       this.sockets.add(socket);
       const decoder = new FrameDecoder(this.maxFrameBytes || 1048576);
       const state = { authed: !this.authToken };
+      if (this.idleTimeoutMs > 0) {
+        socket.setTimeout(this.idleTimeoutMs, () => socket.destroy());
+      }
 
       socket.on('data', (chunk) => {
+      if (this.bytesReceived !== undefined) this.bytesReceived += chunk.length;
         try {
           const frames = decoder.push(chunk);
           for (const frame of frames) {
+        this.requestsServed += 1;
             const res = this._dispatch(frame.cmd, frame.payload, state);
             socket.write(encodeFrame(frame.reqId, 'RESP', res));
           }
