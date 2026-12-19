@@ -59,9 +59,116 @@ function renderControls(ttlHtml) {
 
 function renderClientScript() {
   return `<script>
-fetch('/api/stats').then((r) => r.json()).then((d) => {
-  document.getElementById('statsOut').textContent = JSON.stringify(d, null, 2);
-}).catch(() => {});
+const outLookup = document.getElementById('lookupOut');
+const outStats = document.getElementById('statsOut');
+const scanWrap = document.getElementById('scanWrap');
+
+async function req(url, opts) {
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+async function refreshStats() {
+  try {
+    const st = await req('/api/stats');
+    outStats.textContent = JSON.stringify(st, null, 2);
+  } catch (err) {
+    outStats.textContent = 'error: ' + err.message;
+  }
+}
+
+function renderTable(items) {
+  scanWrap.textContent = '';
+  if (!items || items.length === 0) {
+    const p = document.createElement('p');
+    p.textContent = '(no matching keys)';
+    scanWrap.appendChild(p);
+    return;
+  }
+  const tbl = document.createElement('table');
+  const hdr = document.createElement('tr');
+  for (const h of ['Key', 'Value', 'Seq']) {
+    const th = document.createElement('th');
+    th.textContent = h;
+    hdr.appendChild(th);
+  }
+  tbl.appendChild(hdr);
+  for (const row of items) {
+    const tr = document.createElement('tr');
+    for (const val of [row.key, row.value, String(row.seq)]) {
+      const td = document.createElement('td');
+      td.textContent = val;
+      tr.appendChild(td);
+    }
+    tbl.appendChild(tr);
+  }
+  scanWrap.appendChild(tbl);
+}
+
+document.getElementById('setForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const key = document.getElementById('kSet').value;
+  const value = document.getElementById('vSet').value;
+  const ttlRaw = document.getElementById('ttl').value.trim();
+  const ttlMs = ttlRaw ? Number.parseInt(ttlRaw, 10) : 0;
+  try {
+    const res = await req('/api/set', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key, value, ttlMs })
+    });
+    outLookup.textContent = JSON.stringify(res, null, 2);
+    await refreshStats();
+  } catch (err) {
+    outLookup.textContent = 'error: ' + err.message;
+  }
+});
+
+document.getElementById('btnGet').addEventListener('click', async () => {
+  const key = document.getElementById('kGet').value;
+  try {
+    const res = await req('/api/get?key=' + encodeURIComponent(key));
+    outLookup.textContent = JSON.stringify(res, null, 2);
+  } catch (err) {
+    outLookup.textContent = 'error: ' + err.message;
+  }
+});
+
+document.getElementById('btnDel').addEventListener('click', async () => {
+  const key = document.getElementById('kGet').value;
+  try {
+    const res = await req('/api/del?key=' + encodeURIComponent(key), { method: 'DELETE' });
+    outLookup.textContent = JSON.stringify(res, null, 2);
+    await refreshStats();
+  } catch (err) {
+    outLookup.textContent = 'error: ' + err.message;
+  }
+});
+
+document.getElementById('btnScan').addEventListener('click', async () => {
+  const prefix = document.getElementById('prefixInput').value;
+  try {
+    const res = await req('/api/scan?prefix=' + encodeURIComponent(prefix) + '&limit=50');
+    renderTable(res.items);
+  } catch (err) {
+    scanWrap.textContent = 'error: ' + err.message;
+  }
+});
+
+document.getElementById('btnCompact').addEventListener('click', async () => {
+  try {
+    const res = await req('/api/compact', { method: 'POST' });
+    outLookup.textContent = JSON.stringify(res, null, 2);
+    await refreshStats();
+  } catch (err) {
+    outLookup.textContent = 'error: ' + err.message;
+  }
+});
+
+document.getElementById('btnStats').addEventListener('click', refreshStats);
+refreshStats();
 </script>`;
 }
 
