@@ -1,3 +1,4 @@
+// end-to-end store, secondary index, and transaction example
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

@@ -6,6 +6,8 @@ import { VaultStore } from './store.js';
 import { IndexManager } from './index.js';
 import { VaultServer } from './server.js';
 import { SSTableReader } from './sstable.js';
+import { WriteAheadLog } from './wal.js';
+import { directoryBytes } from './fsutil.js';
 
 
 
@@ -30,18 +32,30 @@ export function parseCliArgs(argv) {
 }
 
 export function verifyDirectory(dir) {
-  if (!fs.existsSync(dir)) return { ok: false, sstCount: 0, errors: ['Directory does not exist'] };
-  const sstFiles = fs.readdirSync(dir).filter((f) => f.endsWith('.sst'));
   const errors = [];
+  if (!fs.existsSync(dir)) return { ok: false, sstCount: 0, walCount: 0, errors: ['Directory does not exist'] };
+  const files = fs.readdirSync(dir);
+  const sstFiles = files.filter((f) => f.endsWith('.sst')).sort();
+  const walFiles = files.filter((f) => f.endsWith('.wal')).sort();
+
   for (const sf of sstFiles) {
     try {
       const rd = new SSTableReader(path.join(dir, sf)).open();
-      if (!rd.verify()) errors.push(`CRC failed: ${sf}`);
+      if (!rd.verify()) errors.push(`SSTable CRC failed: ${sf}`);
     } catch (err) {
-      errors.push(`${sf}: ${err.message}`);
+      errors.push(`SSTable unreadable (${sf}): ${err.message}`);
     }
   }
-  return { ok: errors.length === 0, sstCount: sstFiles.length, errors };
+  for (const wf of walFiles) {
+    try {
+      const wal = new WriteAheadLog(path.join(dir, wf), { strictRecovery: true }).open();
+      wal.replay();
+      wal.close();
+    } catch (err) {
+      errors.push(`WAL corrupt (${wf}): ${err.message}`);
+    }
+  }
+  return { ok: errors.length === 0, sstCount: sstFiles.length, walCount: walFiles.length, totalBytes: directoryBytes(dir), errors };
 }
 
 export async function runDemo(out = process.stdout) {

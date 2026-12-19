@@ -1,3 +1,4 @@
+// simulates corrupted trailing bytes in wal and lossless recovery
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

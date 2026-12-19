@@ -21,3 +21,7 @@ export function crc32(buf, seed = 0) {
 export function verifyCrc32(buf, expected) {
   return crc32(buf) === (expected >>> 0);
 }
+
+export function combineCrc32(a, b) {
+  return ((a >>> 0) ^ (b >>> 0)) >>> 0;
+}

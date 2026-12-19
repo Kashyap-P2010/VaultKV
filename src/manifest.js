@@ -17,6 +17,10 @@ export class Manifest {
   }
 
 
+  verifyJsonIntegrity() {
+    return Array.isArray(this.state.levels) && typeof this.state.nextSstId === 'number';
+  }
+
   load() {
     cleanTempFiles(this.dir);
     if (!fs.existsSync(this.filePath)) return this.state;
