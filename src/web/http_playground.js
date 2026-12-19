@@ -10,14 +10,16 @@ function sendJson(res, status, obj) {
 }
 
 function readJsonBody(req, opts = {}) {
-  return new Promise((resolve, reject) => {
+  const maxBody = opts.maxBodyBytes || 262144;
+return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     let err = false;
     req.on('data', (c) => {
       if (err) return;
       size += c.length;
-      chunks.push(c);
+      if (size > maxBody) { err = true; req.resume(); reject(new Error('Request body too large')); return; }
+chunks.push(c);
     });
     req.on('end', () => {
       if (err) return;
@@ -77,7 +79,7 @@ export function createPlaygroundServer(store, opts = {}) {
       }
       if (req.method === 'GET' && url.pathname === '/api/scan') {
         const prefix = url.searchParams.get('prefix') || '';
-        const limit = Number.parseInt(url.searchParams.get('limit') || '50', 10) || 50;
+        const limit = Math.max(1, Math.min(200, Number.parseInt(url.searchParams.get('limit') || '50', 10) || 50));
         const result = store.scan({ prefix, limit });
         return sendJson(res, 200, result);
       }

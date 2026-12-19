@@ -8,6 +8,7 @@ import { VaultServer } from './server.js';
 import { SSTableReader } from './sstable.js';
 import { WriteAheadLog } from './wal.js';
 import { exportBundle, restoreBundle } from './backup.js';
+import { createPlaygroundServer } from './web/http_playground.js';
 import { directoryBytes } from './fsutil.js';
 
 
@@ -272,6 +273,21 @@ export async function runCli(argv = process.argv) {
     case 'repl':
       await runRepl(dir);
       return 0;
+    case 'web': {
+      const port = Number.parseInt(flags.port || '8080', 10);
+      const store = new VaultStore(dir).open();
+      const web = createPlaygroundServer(store, { version: '1.0.0' });
+      const addr = await web.listen(port, flags.host || '127.0.0.1');
+      process.stdout.write(`VaultKV web playground at http://${addr.address}:${addr.port}/ (dir=${dir})\n`);
+      const shutdown = async () => {
+        await web.close();
+        store.close();
+        process.exit(0);
+      };
+      process.once('SIGINT', shutdown);
+      process.once('SIGTERM', shutdown);
+      return 0;
+    }
     case 'serve': {
       const port = Number.parseInt(flags.port || '7474', 10);
       const store = new VaultStore(dir).open();
@@ -292,7 +308,7 @@ export async function runCli(argv = process.argv) {
       return 0;
     }
     default:
-      process.stdout.write('Usage: vaultkv <demo|repl|serve|bench|verify> [options]\n');
+      process.stdout.write('Usage: vaultkv <demo|repl|web|serve|bench|verify|export|restore> [options]\n');
       return 0;
   }
 }

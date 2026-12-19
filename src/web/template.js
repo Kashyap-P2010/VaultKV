@@ -174,7 +174,7 @@ refreshStats();
 
 export function renderPlaygroundHtml(version = '1.0.0') {
   const styles = renderStyles();
-  const body = renderControls(`<label>TTL ms <input id="ttl" placeholder="0"></label>`);
+  const body = renderControls(`<label>TTL ms <input id="ttl" type="number" min="0" placeholder="0"></label>`);
   const script = renderClientScript();
   return `<!doctype html>
 <html lang="en">
