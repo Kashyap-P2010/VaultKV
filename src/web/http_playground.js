@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { toPrometheus } from '../metrics.js';
+import { renderPlaygroundHtml } from './template.js';
 
 
 function sendJson(res, status, obj) {
@@ -37,6 +38,12 @@ export function createPlaygroundServer(store, opts = {}) {
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', 'http://localhost');
+      if (req.method === 'GET' && url.pathname === '/') {
+        const html = renderPlaygroundHtml(opts.version || '1.0.0');
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(html);
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/api/stats') {
         const st = store.stats();
         return sendJson(res, 200, st);
