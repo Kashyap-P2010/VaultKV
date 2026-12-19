@@ -1,7 +1,7 @@
 {
   "name": "vaultkv",
-  "version": "0.9.5",
-  "description": "Embedded & networked LSM-tree storage engine with CLI and REPL",
+  "version": "0.9.8",
+  "description": "Zero-dependency embedded LSM-tree storage engine, TCP server/client, and CLI/REPL",
   "type": "module",
   "main": "./src/store.js",
   "scripts": {
@@ -14,19 +14,25 @@
   "bin": {
     "vaultkv": "./bin/vaultkv.js"
   },
+  "types": "./types/index.d.ts",
   "keywords": [
     "kv",
     "storage-engine",
     "lsm",
+    "mvcc",
+    "sstable",
+    "wal",
     "cli",
-    "repl",
-    "tcp"
+    "repl"
   ],
   "engines": {
     "node": ">=18.0.0"
   },
   "exports": {
-    ".": "./src/store.js",
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/store.js"
+    },
     "./engine": "./src/engine.js",
     "./server": "./src/server.js",
     "./client": "./src/client.js",
