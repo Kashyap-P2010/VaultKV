@@ -124,3 +124,12 @@ export class VaultClient {
   stats(): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
+
+export interface VerifyReport {
+  ok: boolean;
+  sstCount: number;
+  walCount?: number;
+  errors: string[];
+}
+
+export function verifyDirectory(dir: string): VerifyReport;

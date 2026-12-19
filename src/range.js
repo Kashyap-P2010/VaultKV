@@ -29,6 +29,7 @@ export function executeScan(engine, opts = {}) {
   const lte = toBuf(opts.lte);
   const lt = toBuf(opts.lt);
   const prefix = toBuf(opts.prefix);
+  if (opts.limit !== undefined && opts.limit <= 0) return { items: [], nextCursor: null };
   if (opts.cursor) {
     const cBuf = Buffer.from(opts.cursor, 'base64');
     if (opts.reverse) {

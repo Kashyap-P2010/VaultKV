@@ -15,6 +15,7 @@ try {
 
   const reopened = new VaultStore(dir).open();
   console.log('Recovered checkpoint:', reopened.get('checkpoint'));
+  console.log('Active sequence:', reopened.stats().seq);
   reopened.close();
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

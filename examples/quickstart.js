@@ -12,6 +12,7 @@ try {
   idx.putDocument('svc:api', { env: 'prod', port: 8080 });
   idx.putDocument('svc:auth', { env: 'prod', port: 8443 });
   console.log('Prod services:', idx.find('env', { eq: 'prod' }));
+  console.log('Store stats:', db.stats());
   db.close();
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
