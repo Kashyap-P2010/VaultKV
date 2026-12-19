@@ -58,6 +58,94 @@ export async function runDemo(out = process.stdout) {
   }
 }
 
+function splitArgs(line) {
+  const tokens = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur.length > 0) {
+        tokens.push(cur);
+        cur = '';
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.length > 0) tokens.push(cur);
+  return tokens;
+}
+
+export async function runRepl(dir, io = { input: process.stdin, output: process.stdout }) {
+  const store = new VaultStore(dir).open();
+  const out = io.output || process.stdout;
+  const write = (msg) => out.write(`${msg}\n`);
+  write(`VaultKV REPL opened at ${dir}. Type HELP for commands, EXIT to quit.`);
+
+  const rl = readline.createInterface({
+    input: io.input || process.stdin,
+    output: out,
+    terminal: Boolean(io.input && io.input.isTTY)
+  });
+
+  if (io.input && io.input.isTTY) out.write('vaultkv> ');
+
+  for await (const raw of rl) {
+    const line = raw.trim();
+    if (!line) {
+      if (io.input && io.input.isTTY) out.write('vaultkv> ');
+      continue;
+    }
+    const parts = splitArgs(line);
+    const cmd = (parts[0] || '').toUpperCase();
+    try {
+      if (cmd === 'EXIT' || cmd === 'QUIT') {
+        break;
+      } else if (cmd === 'HELP') {
+        write('Commands: SET <k> <v> [ttlMs], GET <k>, DEL <k>, SCAN [prefix] [limit], FLUSH, COMPACT, STATS, VERIFY, EXIT');
+      } else if (cmd === 'SET' && parts.length >= 3) {
+        const ttlMs = parts[3] ? Number.parseInt(parts[3], 10) : 0;
+        store.set(parts[1], parts[2], ttlMs ? { ttlMs } : {});
+        write('OK');
+      } else if (cmd === 'GET' && parts.length >= 2) {
+        const val = store.get(parts[1]);
+        write(val === null ? '(nil)' : val);
+      } else if (cmd === 'DEL' && parts.length >= 2) {
+        write(store.del(parts[1]) ? 'DELETED' : '(nil)');
+      } else if (cmd === 'SCAN') {
+        const prefix = parts[1] || '';
+        const limit = parts[2] ? Number.parseInt(parts[2], 10) : 50;
+        const res = store.scan({ prefix, limit });
+        if (res.items.length === 0) write('(empty)');
+        for (const row of res.items) write(`${row.key} = ${row.value}`);
+      } else if (cmd === 'FLUSH') {
+        const m = store.flush();
+        write(m ? `FLUSHED ${m.count} entries` : 'EMPTY');
+      } else if (cmd === 'COMPACT') {
+        const runs = store.compact({ full: true });
+        write(`COMPACTED ${runs.length} level(s)`);
+      } else if (cmd === 'STATS') {
+        write(JSON.stringify(store.stats()));
+      } else if (cmd === 'VERIFY') {
+        const rep = verifyDirectory(dir);
+        write(rep.ok ? `VERIFIED ${rep.sstCount} SSTable(s)` : `FAILED: ${rep.errors.join('; ')}`);
+      } else {
+        write(`ERR unknown command or missing arguments: ${line}`);
+      }
+    } catch (err) {
+      write(`ERR ${err.message}`);
+    }
+    if (io.input && io.input.isTTY) out.write('vaultkv> ');
+  }
+  store.close();
+}
+
 
 export function runBench(ops = 2000, out = process.stdout) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultkv-bench-'));
@@ -100,6 +188,9 @@ export async function runCli(argv = process.argv) {
       process.stdout.write(JSON.stringify(rep, null, 2) + '\n');
       return rep.ok ? 0 : 1;
     }
+    case 'repl':
+      await runRepl(dir);
+      return 0;
     case 'serve': {
       const port = Number.parseInt(flags.port || '7474', 10);
       const store = new VaultStore(dir).open();
