@@ -1,28 +1,41 @@
 {
   "name": "vaultkv",
-  "version": "0.9.0",
-  "description": "Embedded & networked LSM-tree storage engine over CRC32-framed TCP",
+  "version": "0.9.8",
+  "description": "Zero-dependency embedded LSM-tree storage engine, TCP server/client, and CLI/REPL",
   "type": "module",
   "main": "./src/store.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "demo": "node bin/vaultkv.js demo",
+    "repl": "node bin/vaultkv.js repl",
+    "bench": "node bin/vaultkv.js bench"
   },
   "license": "MIT",
+  "bin": {
+    "vaultkv": "./bin/vaultkv.js"
+  },
+  "types": "./types/index.d.ts",
   "keywords": [
     "kv",
     "storage-engine",
     "lsm",
-    "tcp",
     "mvcc",
-    "wal"
+    "sstable",
+    "wal",
+    "cli",
+    "repl"
   ],
   "engines": {
     "node": ">=18.0.0"
   },
   "exports": {
-    ".": "./src/store.js",
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/store.js"
+    },
     "./engine": "./src/engine.js",
     "./server": "./src/server.js",
-    "./client": "./src/client.js"
+    "./client": "./src/client.js",
+    "./index": "./src/index.js"
   }
 }

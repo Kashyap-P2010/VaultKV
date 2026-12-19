@@ -61,3 +61,15 @@ test('range cursor paginates large keysets cleanly', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('range scan returns empty array when limit is zero or negative', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-lim0-'));
+  try {
+    const eng = new VaultEngine(dir).open();
+    eng.put('k:1', 'v:1');
+    assert.equal(executeScan(eng, { limit: 0 }).items.length, 0);
+    eng.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

@@ -1,14 +1,36 @@
-# VaultKV
+# VaultKV (0.9.9)
 
-Zero-dependency embedded LSM-tree key-value storage engine for Node.js (`>=18`).
+Zero-dependency embedded LSM-tree storage engine, framed TCP server/client, and interactive CLI/REPL in pure Node.js ESM (`>=18`).
 
-## Architecture
-- **WAL (`src/wal.js`)**: CRC32-framed append log with automatic rotation across flushes
-- **MemTable (`src/memtable.js`)**: Deterministic SkipList with tombstone tracking
-- **SSTables (`src/sstable.js`)**: Sorted binary disk tables with sparse index & Bloom filters
+## Quick Test After Unzipping (No `npm install` Needed)
 
 ```bash
+# Run full automated test suite
 npm test
+
+# Run full interactive storage/crash-recovery tour
+node bin/vaultkv.js demo
+
+# Launch interactive KV shell
+node bin/vaultkv.js repl --dir ./my-db
+
+# Run write/read microbenchmark
+node bin/vaultkv.js bench --ops 5000
+
+# Verify WAL & SSTable CRC32 checksums on disk
+node bin/vaultkv.js verify --dir ./my-db
 ```
 
-- **Compactor (`src/compactor.js`)**: Multi-level overlap compaction with tombstone preservation
+## Architecture Overview
+- **Write-Ahead Log (`src/wal.js`, `src/crc32.js`)**: Binary length-prefixed frames with per-record CRC32, atomic `OP_BATCH` multi-key commits, automatic tail truncation repair, and rotation across flushes.
+- **SkipList MemTable (`src/memtable.js`)**: Deterministic level-12 SkipList holding MVCC sequence histories and TTL deadlines.
+- **SSTable & Block Cache (`src/sstable.js`, `src/block_cache.js`, `src/bloom.js`)**: Prefix-compressed 4KB data blocks with restart points, embedded FNV-1a/Murmur Bloom filters, and O(1) LRU block cache.
+- **Leveled Compaction & Manifest (`src/compactor.js`, `src/manifest.js`, `src/merge_iter.js`)**: Atomic manifest tracking, L0->L1->L2 overlap compaction, snapshot-aware MVCC pruning, and expired TTL reclamation.
+- **Range Scans, Secondary Indexes & Optimistic TX (`src/range.js`, `src/index.js`, `src/txn.js`)**: Cursor pagination, forward/reverse prefix seeks, atomic multi-value secondary indexes, and optimistic conflict detection.
+- **TCP Wire Server & Client (`src/protocol.js`, `src/server.js`, `src/client.js`)**: Length-prefixed CRC32-verified framing over `node:net` with request multiplexing and optional token auth.
+
+## Examples
+```bash
+node examples/quickstart.js
+node examples/crash_recovery.js
+```

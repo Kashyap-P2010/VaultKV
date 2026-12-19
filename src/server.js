@@ -116,6 +116,7 @@ export class VaultServer {
 
   async close() {
     if (!this.server) return;
+    // drain sockets cleanly before closing listener
     for (const sock of this.sockets) {
       sock.end();
     }

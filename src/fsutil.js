@@ -34,3 +34,13 @@ export function ensureDir(dirPath) {
 export function safeUnlink(filePath) {
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
 }
+
+export function directoryBytes(dirPath) {
+  if (!fs.existsSync(dirPath)) return 0;
+  let total = 0;
+  for (const name of fs.readdirSync(dirPath)) {
+    const st = fs.statSync(path.join(dirPath, name));
+    if (st.isFile()) total += st.size;
+  }
+  return total;
+}

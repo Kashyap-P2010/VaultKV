@@ -38,6 +38,7 @@ export class IndexManager {
 
 
   putDocument(key, doc, opts = {}) {
+    if (!key || String(key).length === 0) throw new Error('Document key is required');
     const pk = String(key);
     const payload = typeof doc === 'string' ? doc : JSON.stringify(doc);
     const obj = this._parseDoc(doc);

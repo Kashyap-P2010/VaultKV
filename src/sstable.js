@@ -158,9 +158,9 @@ export class SSTableReader {
     const indexOffset = Number(footer.readBigUInt64LE(0));
     const indexLen = footer.readUInt32LE(8);
     const bloomLen = footer.readUInt32LE(12);
-// todo: support configurable zstd/lz4 block compression for cold levels
     const expectedCrc = footer.readUInt32LE(16);
     const actualCrc = crc32(this.buf.subarray(0, indexOffset + indexLen + bloomLen));
+// todo: support configurable zstd/lz4 block compression for cold levels
     if (expectedCrc !== actualCrc) {
       throw new ChecksumError(0, expectedCrc, actualCrc);
     }
@@ -296,6 +296,11 @@ export class SSTableReader {
       return null;
     }
     return null;
+  }
+
+  keyRange() {
+    if (this.index.length === 0) return null;
+    return { maxBlockKey: this.index[this.index.length - 1].key };
   }
 
   verify() {
