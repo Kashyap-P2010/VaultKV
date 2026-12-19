@@ -22,7 +22,8 @@ test('cli demo subcommand executes cleanly end-to-end', () => {
     timeout: 15000
   });
   assert.equal(res.status, 0);
-  assert.match(res.stdout, /Demo complete:/);
+  assert.match(res.stdout, /VaultKV Interactive LSM-Tree Engine Demo/);
+  assert.match(res.stdout, /Demo finished cleanly/);
 });
 
 test('cli bench and verify work cleanly over fresh directories', () => {
