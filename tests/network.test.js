@@ -51,3 +51,11 @@ test('tcp server and client perform concurrent set get del and scan', async () =
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('frame decoder reset discards buffered partial bytes across multi-chunk streams', () => {
+  const sampleFrame = encodeFrame(7, 'PING', {});
+  const streamDecoder = new FrameDecoder();
+  assert.deepEqual(streamDecoder.push(sampleFrame.subarray(0, 4)), []);
+  streamDecoder.reset();
+  assert.equal(streamDecoder.push(sampleFrame).length, 1);
+});
