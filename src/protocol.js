@@ -37,10 +37,10 @@ export class FrameDecoder {
     } else {
       const next = Buffer.allocUnsafe(unread + chunk.length);
       this.buf.copy(next, 0, this.offset);
-// todo: support binary streaming values without json envelope overhead
       chunk.copy(next, unread);
       this.buf = next;
       this.offset = 0;
+// todo: support binary streaming values without json envelope overhead
     }
 
     const frames = [];
@@ -77,4 +77,10 @@ export class FrameDecoder {
     }
     return frames;
   }
+}
+
+export function isFrameComplete(buf) {
+  if (!buf || buf.length < 14) return false;
+  const len = buf.readUInt32BE(6);
+  return buf.length >= 14 + len;
 }

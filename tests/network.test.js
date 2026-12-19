@@ -7,12 +7,13 @@ import path from 'node:path';
 import { VaultStore } from '../src/store.js';
 import { VaultServer } from '../src/server.js';
 import { VaultClient } from '../src/client.js';
-import { encodeFrame, FrameDecoder, FRAME_MAGIC } from '../src/protocol.js';
+import { encodeFrame, FrameDecoder, FRAME_MAGIC, isFrameComplete } from '../src/protocol.js';
 
 
 test('frame decoder handles 1-byte fragmentation and coalesced multi-frame packets', () => {
   assert.equal(FRAME_MAGIC, 0x564b);
   const f1 = encodeFrame(1, 'SET', { key: 'a', value: 'one' });
+  assert.equal(isFrameComplete(f1), true);
   const f2 = encodeFrame(2, 'GET', { key: 'a' });
   const combined = Buffer.concat([f1, f2]);
   const dec = new FrameDecoder();

@@ -31,6 +31,8 @@ export class VaultServer {
         state.authed = true;
         return { ok: true, authed: true };
       }
+      case 'FLUSH':
+        return { ok: true, flushed: Boolean(this.store.flush()) };
       case 'PING':
         return { ok: true, pong: true };
       case 'SET': {

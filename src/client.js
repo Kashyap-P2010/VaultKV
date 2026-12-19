@@ -103,6 +103,11 @@ export class VaultClient {
     return res.items || [];
   }
 
+  async flush() {
+    const res = await this.request('FLUSH');
+    return Boolean(res.flushed);
+  }
+
   async stats() {
     const res = await this.request('STATS');
     return res.stats;
