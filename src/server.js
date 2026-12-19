@@ -115,9 +115,15 @@ export class VaultServer {
   async close() {
     if (!this.server) return;
     for (const sock of this.sockets) {
-      sock.destroy();
+      sock.end();
     }
-    await new Promise((resolve) => this.server.close(resolve));
+    await new Promise((resolve) => {
+      this.server.close(() => resolve());
+      for (const sock of this.sockets) {
+        if (!sock.destroyed) sock.destroy();
+      }
+    });
+    this.sockets.clear();
     this.server = null;
   }
 }
