@@ -5,6 +5,7 @@ export class TokenBucket {
     this.tokens = this.capacity;
     this.lastRefill = opts.nowMs || Date.now();
     this.throttledCount = 0;
+    this.totalConsumed = 0;
   }
 
 
@@ -20,6 +21,7 @@ export class TokenBucket {
     this._refill(nowMs);
     if (this.tokens >= cost) {
       this.tokens -= cost;
+      this.totalConsumed += cost;
       return true;
     }
     this.throttledCount += 1;
