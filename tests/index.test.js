@@ -46,3 +46,15 @@ test('rebuild re-indexes existing stored documents from scratch', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('putDocument rejects empty primary key cleanly', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-idx3-'));
+  try {
+    const db = new VaultStore(dir).open();
+    const idx = new IndexManager(db);
+    assert.throws(() => idx.putDocument('', { a: 1 }), /key is required/);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

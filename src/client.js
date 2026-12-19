@@ -100,7 +100,7 @@ export class VaultClient {
 
   async scan(opts = {}) {
     const res = await this.request('SCAN', opts);
-    return res.items || [];
+    return { items: res.items || [], nextCursor: res.nextCursor || null };
   }
 
   async flush() {

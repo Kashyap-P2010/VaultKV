@@ -92,3 +92,27 @@ test('tcp server enforces token auth and rejects oversized frames', async () => 
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('client scan returns paginated items and nextCursor', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-ncur-'));
+  const db = new VaultStore(dir).open();
+  const srv = new VaultServer(db, { host: '127.0.0.1', port: 0 });
+  try {
+    const addr = await srv.listen();
+    const cli = new VaultClient({ host: '127.0.0.1', port: addr.port });
+    await cli.connect();
+    await cli.set('pg:1', 'a');
+    await cli.set('pg:2', 'b');
+    await cli.set('pg:3', 'c');
+    const p1 = await cli.scan({ prefix: 'pg:', limit: 2 });
+    assert.equal(p1.items.length, 2);
+    assert.ok(p1.nextCursor);
+    const p2 = await cli.scan({ prefix: 'pg:', limit: 2, cursor: p1.nextCursor });
+    assert.equal(p2.items[0].key, 'pg:3');
+    await cli.close();
+  } finally {
+    await srv.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

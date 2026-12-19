@@ -41,6 +41,10 @@ export class SnapshotManager {
     this.active.delete(id);
   }
 
+  activeCount() {
+    return this.active.size;
+  }
+
   oldestSeq() {
     if (this.active.size === 0) return 0;
     let min = Number.MAX_SAFE_INTEGER;
