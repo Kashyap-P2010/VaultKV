@@ -1,6 +1,6 @@
 {
   "name": "vaultkv",
-  "version": "0.9.8",
+  "version": "0.9.9-pre",
   "description": "Zero-dependency embedded LSM-tree storage engine, TCP server/client, and CLI/REPL",
   "type": "module",
   "main": "./src/store.js",

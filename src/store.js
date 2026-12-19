@@ -112,6 +112,10 @@ export class VaultStore {
     return this.engine.compact(opts);
   }
 
+  get activeSeq() {
+    return this.engine.seq;
+  }
+
   stats() {
     const st = this.engine.stats();
     return { ...st, cacheHitRate: st.blockCache ? st.blockCache.hitRate : 0 };

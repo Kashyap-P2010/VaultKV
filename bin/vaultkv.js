@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CLI entrypoint supporting demo, repl, serve, bench, verify
+// VaultKV CLI runner (zero external dependencies)
 import { runCli } from '../src/cli.js';
 
 try {

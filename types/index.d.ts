@@ -133,3 +133,7 @@ export interface VerifyReport {
 }
 
 export function verifyDirectory(dir: string): VerifyReport;
+
+export function runDemo(): Promise<number>;
+export function runBench(ops?: number): { ops: number; writeOpsSec: number; readOpsSec: number };
+export function runCli(argv?: string[]): Promise<number>;

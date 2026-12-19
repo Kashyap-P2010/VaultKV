@@ -1,4 +1,4 @@
-# VaultKV (0.9.9)
+# VaultKV (1.0.0)
 
 Zero-dependency embedded LSM-tree storage engine, framed TCP server/client, and interactive CLI/REPL in pure Node.js ESM (`>=18`).
 

@@ -94,3 +94,16 @@ test('store watch listener fires on put batch and delete events', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('store activeSeq increments monotonically across operations', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-seq-'));
+  try {
+    const db = new VaultStore(dir).open();
+    const s0 = db.activeSeq;
+    db.set('k', 'v');
+    assert.equal(db.activeSeq, s0 + 1);
+    db.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});

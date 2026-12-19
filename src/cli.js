@@ -270,7 +270,7 @@ export async function runCli(argv = process.argv) {
       return 0;
     }
     default:
-      process.stdout.write('Usage: vaultkv <demo|bench|verify|serve> [options]\n');
+      process.stdout.write('Usage: vaultkv <demo|repl|serve|bench|verify> [options]\n');
       return 0;
   }
 }

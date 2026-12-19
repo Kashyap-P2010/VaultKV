@@ -275,6 +275,10 @@ export class VaultEngine {
 
 
 
+  isOpen() {
+    return this._opened;
+  }
+
   stats() {
     const sstCount = this.levelTables.reduce((sum, lvl) => sum + lvl.length, 0);
     return {

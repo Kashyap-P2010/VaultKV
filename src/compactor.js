@@ -20,6 +20,10 @@ export class Compactor {
     this.blockSize = opts.blockSize || 4096;
   }
 
+  pendingL0Count() {
+    return (this.manifest.state.levels[0] || []).length;
+  }
+
   needsCompaction() {
     const lvls = this.manifest.state.levels;
     if (lvls[0].length >= this.l0Trigger) return true;
