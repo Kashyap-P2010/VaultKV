@@ -34,3 +34,11 @@ export class ConflictError extends VaultError {
     super(reason, 'ERR_CONFLICT');
   }
 }
+
+export class PayloadTooLargeError extends VaultError {
+  constructor(size, limit) {
+    super(`Payload ${size} bytes exceeds limit ${limit}`, 'ERR_TOO_LARGE');
+    this.size = size;
+    this.limit = limit;
+  }
+}

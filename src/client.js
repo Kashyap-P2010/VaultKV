@@ -29,6 +29,9 @@ export class VaultClient {
         resolve();
       });
     });
+    if (this.authToken) {
+      await this.request('AUTH', { token: this.authToken });
+    }
     return this;
   }
 
@@ -98,6 +101,11 @@ export class VaultClient {
   async scan(opts = {}) {
     const res = await this.request('SCAN', opts);
     return res.items || [];
+  }
+
+  async flush() {
+    const res = await this.request('FLUSH');
+    return Boolean(res.flushed);
   }
 
   async stats() {

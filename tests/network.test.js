@@ -7,12 +7,13 @@ import path from 'node:path';
 import { VaultStore } from '../src/store.js';
 import { VaultServer } from '../src/server.js';
 import { VaultClient } from '../src/client.js';
-import { encodeFrame, FrameDecoder, FRAME_MAGIC } from '../src/protocol.js';
+import { encodeFrame, FrameDecoder, FRAME_MAGIC, isFrameComplete } from '../src/protocol.js';
 
 
 test('frame decoder handles 1-byte fragmentation and coalesced multi-frame packets', () => {
   assert.equal(FRAME_MAGIC, 0x564b);
   const f1 = encodeFrame(1, 'SET', { key: 'a', value: 'one' });
+  assert.equal(isFrameComplete(f1), true);
   const f2 = encodeFrame(2, 'GET', { key: 'a' });
   const combined = Buffer.concat([f1, f2]);
   const dec = new FrameDecoder();
@@ -45,6 +46,46 @@ test('tcp server and client perform concurrent set get del and scan', async () =
     const rows = Array.isArray(scanned) ? scanned : scanned.items;
     assert.equal(rows.length, 2);
     await cli.close();
+  } finally {
+    await srv.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
+
+test('tcp server enforces token auth and rejects oversized frames', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-auth-'));
+  const db = new VaultStore(dir).open();
+  const srv = new VaultServer(db, { host: '127.0.0.1', port: 0, authToken: 's3cr3t', maxFrameBytes: 512 });
+  try {
+    const addr = await srv.listen();
+    const badCli = new VaultClient({ host: '127.0.0.1', port: addr.port, authToken: 'wrong' });
+    await assert.rejects(() => badCli.connect(), /Invalid auth token/);
+    await badCli.close();
+
+    const goodCli = new VaultClient({ host: '127.0.0.1', port: addr.port, authToken: 's3cr3t' });
+    await goodCli.connect();
+    await goodCli.set('sec', 'ok');
+    assert.equal(await goodCli.get('sec'), 'ok');
+    const st = await goodCli.stats();
+    assert.ok(st.requestsServed >= 3);
+    await goodCli.close();
+
+    const rawSock = net.createConnection({ host: '127.0.0.1', port: addr.port });
+    await new Promise((r) => rawSock.once('connect', r));
+    rawSock.on('error', () => {});
+    const errDec = new FrameDecoder();
+    const errFrames = [];
+    rawSock.on('data', (chunk) => errFrames.push(...errDec.push(chunk)));
+    rawSock.write(encodeFrame(99, 'SET', { key: 'big', value: 'x'.repeat(700) }));
+    await Promise.race([
+      new Promise((r) => rawSock.once('close', r)),
+      new Promise((_, rej) => setTimeout(() => {
+        rawSock.destroy();
+        rej(new Error('Expected server to close oversized frame connection'));
+      }, 800))
+    ]);
+    assert.equal(errFrames[0].payload.code, 'ERR_TOO_LARGE');
   } finally {
     await srv.close();
     db.close();
