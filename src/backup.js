@@ -6,6 +6,7 @@ import { ChecksumError, CorruptionError, VaultError } from './errors.js';
 
 
 export function exportBundle(store, outPath) {
+  if (!outPath) throw new VaultError('Output path is required', 'ERR_INVALID_ARG');
   ensureDir(path.dirname(path.resolve(outPath)));
   const items = store.scan({}).items.map((row) => ({
     key: row.key,

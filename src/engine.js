@@ -7,6 +7,7 @@ import { SSTableBuilder, SSTableReader } from './sstable.js';
 import { BlockCache } from './block_cache.js';
 import { Manifest } from './manifest.js';
 import { MetricsCollector } from './metrics.js';
+import { TokenBucket } from './throttle.js';
 import { Compactor } from './compactor.js';
 import { WriteBatch } from './write_batch.js';
 import { SnapshotManager } from './txn.js';
@@ -40,6 +41,7 @@ export class VaultEngine {
     this.walSeq = 1;
     this.bloomSkips = 0;
     this.metrics = new MetricsCollector();
+    this.writeLimiter = opts.writeLimiter || (opts.maxWritesPerSec ? new TokenBucket({ capacity: opts.maxWritesPerSec * 2, refillPerSec: opts.maxWritesPerSec }) : null);
     this._opened = false;
     this._watchers = new Set();
     this.snapshots = new SnapshotManager(this);
@@ -127,6 +129,7 @@ export class VaultEngine {
     const ttlMs = opts && opts.ttlMs !== undefined ? opts.ttlMs : 0;
     const expiresAt = ttlMs > 0 ? (Date.now() + ttlMs) : (ttlMs < 0 ? 1 : 0);
     if (ttlMs < 0) return this.del(key);
+    if (this.writeLimiter && !this.writeLimiter.tryConsume(1)) throw new VaultError('Write rate limit exceeded', 'ERR_THROTTLED');
     const k = Buffer.isBuffer(key) ? Buffer.from(key) : Buffer.from(String(key));
     const v = Buffer.isBuffer(val) ? Buffer.from(val) : Buffer.from(String(val));
     this.wal.appendPut(k, v, expiresAt);

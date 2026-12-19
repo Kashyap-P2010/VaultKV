@@ -7,6 +7,7 @@ import { IndexManager } from './index.js';
 import { VaultServer } from './server.js';
 import { SSTableReader } from './sstable.js';
 import { WriteAheadLog } from './wal.js';
+import { exportBundle, restoreBundle } from './backup.js';
 import { directoryBytes } from './fsutil.js';
 
 
@@ -241,6 +242,27 @@ export async function runCli(argv = process.argv) {
       const ops = Number.parseInt(flags.ops || '2000', 10);
       runBench(ops);
       return 0;
+    }
+    case 'export': {
+      const store = new VaultStore(dir).open();
+      try {
+        const res = exportBundle(store, path.resolve(flags.out || 'vaultkv-backup.json'));
+        process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+        return 0;
+      } finally {
+        store.close();
+      }
+    }
+    case 'restore': {
+      const src = path.resolve(flags.in || 'vaultkv-backup.json');
+      const store = new VaultStore(dir).open();
+      try {
+        const res = restoreBundle(src, store);
+        process.stdout.write(JSON.stringify(res, null, 2) + '\n');
+        return 0;
+      } finally {
+        store.close();
+      }
     }
     case 'verify': {
       const rep = verifyDirectory(dir);
