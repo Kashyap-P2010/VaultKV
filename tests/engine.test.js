@@ -45,3 +45,17 @@ test('engine leverages bloom filters to skip missing key reads', () => {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
+
+test('engine metrics record puts and dels across lifecycle', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-met-'));
+  const eng = new VaultEngine(dir, { syncWrites: false }).open();
+  try {
+    eng.put('m:1', 'a');
+    eng.del('m:1');
+    assert.equal(eng.stats().metrics.counts.puts, 1);
+    assert.equal(eng.stats().metrics.counts.dels, 1);
+  } finally {
+    eng.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 25 });
+  }
+});

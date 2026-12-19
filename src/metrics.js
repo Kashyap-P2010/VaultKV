@@ -22,6 +22,10 @@ export class MetricsCollector {
     }
   }
 
+  recordSince(opName, startMs) {{
+    this.record(opName, Math.max(0, performance.now() - startMs));
+  }}
+
   reset() {
     this.samples.length = 0;
     for (const k of Object.keys(this.counts)) this.counts[k] = 0;

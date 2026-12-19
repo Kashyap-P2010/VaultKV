@@ -6,6 +6,7 @@ import { MemTable } from './memtable.js';
 import { SSTableBuilder, SSTableReader } from './sstable.js';
 import { BlockCache } from './block_cache.js';
 import { Manifest } from './manifest.js';
+import { MetricsCollector } from './metrics.js';
 import { Compactor } from './compactor.js';
 import { WriteBatch } from './write_batch.js';
 import { SnapshotManager } from './txn.js';
@@ -38,6 +39,7 @@ export class VaultEngine {
     this.seq = 0;
     this.walSeq = 1;
     this.bloomSkips = 0;
+    this.metrics = new MetricsCollector();
     this._opened = false;
     this._watchers = new Set();
     this.snapshots = new SnapshotManager(this);
@@ -130,6 +132,7 @@ export class VaultEngine {
     this.wal.appendPut(k, v, expiresAt);
     this.seq += 1;
     this.mem.put(k, v, this.seq, expiresAt);
+    this.metrics.record('puts', 0);
     this._emitChange([{ op: 'PUT', key: k, val: v, seq: this.seq }]);
     if (this.mem.byteSize >= this.flushThreshold) {
       this.flush();
@@ -143,6 +146,7 @@ export class VaultEngine {
     this.wal.appendDel(k);
     this.seq += 1;
     this.mem.del(k, this.seq);
+    this.metrics.record('dels', 0);
     this._emitChange([{ op: 'DEL', key: k, seq: this.seq }]);
     if (this.mem.byteSize >= this.flushThreshold) {
       this.flush();
@@ -242,6 +246,7 @@ export class VaultEngine {
       const k = Buffer.isBuffer(op.key) ? Buffer.from(op.key) : Buffer.from(String(op.key));
       if (op.type === 'DEL') {
         this.mem.del(k, this.seq);
+    this.metrics.record('dels', 0);
         events.push({ op: 'DEL', key: k, seq: this.seq });
       } else {
         const v = Buffer.isBuffer(op.val) ? Buffer.from(op.val) : Buffer.from(String(op.val));
@@ -289,6 +294,7 @@ export class VaultEngine {
       levels: this.levelTables.map((l) => l.length),
       walBytes: this.wal ? this.wal.bytesWritten : 0,
       bloomSkips: this.bloomSkips,
+      metrics: this.metrics.snapshot(),
       blockCache: this.blockCache.stats()
     };
   }
