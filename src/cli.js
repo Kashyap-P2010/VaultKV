@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { VaultStore } from './store.js';
+import { IndexManager } from './index.js';
 import { VaultServer } from './server.js';
 import { SSTableReader } from './sstable.js';
 
@@ -45,13 +46,57 @@ export function verifyDirectory(dir) {
 
 export async function runDemo(out = process.stdout) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultkv-demo-'));
+  const log = (msg) => out.write(`${msg}\n`);
   try {
-    const store = new VaultStore(dir, { flushThreshold: 1024 }).open();
-    for (let i = 0; i < 250; i++) store.set(`k:${i}`, `value-${i}`);
+    log('=== VaultKV Interactive LSM-Tree Engine Demo ===');
+    const store = new VaultStore(dir, { flushThreshold: 2048, l0Trigger: 3, syncWrites: false }).open();
+
+    const start = performance.now();
+    for (let i = 0; i < 1200; i++) {
+      store.set(`metric:node-${String(i).padStart(4, '0')}`, JSON.stringify({ cpu: (i % 90) + 5, ok: true }));
+    }
+    const elapsedMs = Math.max(0.1, performance.now() - start);
+    log(`[1] Wrote 1,200 WAL+SkipList+SSTable keys in ${elapsedMs.toFixed(1)} ms`);
+
+    store.set('session:ephemeral', 'expires-soon', { ttlMs: 40 });
+    await new Promise((r) => setTimeout(r, 60));
+    log(`[2] Lazy TTL check on expired session key -> ${store.get('session:ephemeral')}`);
+
+    const idx = new IndexManager(store);
+    idx.define('role', (d) => d.role);
+    idx.putDocument('user:1', { name: 'Ada', role: 'admin' });
+    idx.putDocument('user:2', { name: 'Linus', role: 'maintainer' });
+    const admins = idx.find('role', { eq: 'admin' });
+    log(`[3] Secondary index query role=admin matched ${admins.length} doc (${admins[0].key})`);
+
+    store.transaction((tx) => {
+      tx.put('ledger:main', '500');
+      tx.put('ledger:reserve', '250');
+    });
+    log(`[4] Atomic MVCC transaction committed ledger:main=${store.get('ledger:main')}`);
+
+    for (let i = 0; i < 400; i++) {
+      store.del(`metric:node-${String(i).padStart(4, '0')}`);
+    }
     store.flush();
-    const stats = store.stats();
-    out.write(`Demo complete: seq=${stats.seq} sstables=${stats.sstCount}\n`);
+    const beforeStats = store.stats();
+    const runs = store.compact({ full: true });
+    const afterStats = store.stats();
+    log(`[5] Leveled compaction ran ${runs.length} passes (levels ${beforeStats.levels.join('/')} -> ${afterStats.levels.join('/')})`);
+
+    store.set('survive:crash', 'crc-protected');
     store.close();
+
+    const wals = fs.readdirSync(dir).filter((f) => f.endsWith('.wal')).sort();
+    if (wals.length > 0) {
+      const walPath = path.join(dir, wals[wals.length - 1]);
+      fs.appendFileSync(walPath, Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x42]));
+    }
+    const recovered = new VaultStore(dir).open();
+    const integrity = verifyDirectory(dir);
+    log(`[6] Simulated power-loss tail corruption -> recovered survive:crash='${recovered.get('survive:crash')}', verify=${integrity.ok}`);
+    recovered.close();
+    log('=== Demo finished cleanly ===');
     return 0;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
