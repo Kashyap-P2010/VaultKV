@@ -8,6 +8,13 @@ Zero-dependency embedded LSM-tree storage engine, framed TCP server/client, and 
 # Run full automated test suite
 npm test
 
+# Interactive demo runner
+node demo.mjs
+node demo.mjs --all
+
+# Launch basic local web playground
+node bin/vaultkv.js web --port 8080
+
 # Run full interactive storage/crash-recovery tour
 node bin/vaultkv.js demo
 
