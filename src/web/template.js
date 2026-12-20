@@ -185,7 +185,7 @@ ${styles}
 </head>
 <body>
   <h1>VaultKV Local Playground (v${version})</h1>
-  <p class="sub">Embedded LSM-tree inspection panel running over node:http</p>
+  <p class="sub">Embedded LSM-tree inspection panel over node:http (zero dependencies)</p>
 ${body}
 ${script}
 </body>

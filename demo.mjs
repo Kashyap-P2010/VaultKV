@@ -134,7 +134,7 @@ async function main() {
     return step.done ? null : step.value;
   };
 
-  console.log(`vaultkv v${VERSION} interactive demo`);
+  console.log(`vaultkv v${VERSION} interactive demo (ctrl+c or q to quit)`);
   try {
     while (true) {
       console.log('\n--- menu ---');

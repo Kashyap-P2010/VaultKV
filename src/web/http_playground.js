@@ -46,6 +46,9 @@ export function createPlaygroundServer(store, opts = {}) {
         res.end(html);
         return;
       }
+      if (req.method === 'GET' && url.pathname === '/health') {
+        return sendJson(res, 200, { status: 'ok', seq: store.engine.seq });
+      }
       if (req.method === 'GET' && url.pathname === '/api/stats') {
         const st = store.stats();
         return sendJson(res, 200, st);

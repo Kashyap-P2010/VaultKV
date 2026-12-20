@@ -1,6 +1,6 @@
 {
   "name": "vaultkv",
-  "version": "0.9.9",
+  "version": "1.0.0",
   "description": "Zero-dependency embedded LSM-tree storage engine, TCP server, HTTP playground, and CLI/REPL",
   "type": "module",
   "main": "./src/store.js",
@@ -25,7 +25,8 @@
     "sstable",
     "wal",
     "cli",
-    "repl"
+    "repl",
+    "http"
   ],
   "engines": {
     "node": ">=18.0.0"
