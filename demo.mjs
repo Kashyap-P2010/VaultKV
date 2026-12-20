@@ -68,9 +68,55 @@ async function runMvccAndIndexDemo() {
   });
 }
 
+function runBackupAndCompactDemo() {
+  withTempStore({ l0Trigger: 3 }, (db, dir) => {
+    for (let i = 0; i < 200; i++) db.set(`item:${i}`, `payload-${i}`);
+    for (let i = 0; i < 80; i++) db.del(`item:${i}`);
+    db.flush();
+    const runs = db.compact({ full: true });
+    const bundlePath = path.join(dir, 'snapshot.vkv.json');
+    const exported = exportBundle(db, bundlePath);
+
+    const restoreDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vkv-rest-'));
+    const target = new VaultStore(restoreDir).open();
+    try {
+      const rest = restoreBundle(bundlePath, target);
+      console.log('\n[3] compaction + crc backup/restore bundle:');
+      console.log('  compaction passes:', runs.length, 'exported bytes:', exported.bytes);
+      console.log('  restored live keys:', rest.restored, 'item:150 ->', target.get('item:150'));
+    } finally {
+      target.close();
+      fs.rmSync(restoreDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 25 });
+    }
+  });
+}
+
+async function runHttpSmokeDemo() {
+  await withTempStore({}, async (db) => {
+    const web = createPlaygroundServer(db, { version: VERSION });
+    const addr = await web.listen(0, '127.0.0.1');
+    try {
+      await fetch(`http://127.0.0.1:${addr.port}/api/set`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'web:k1', value: 'hello-http' })
+      });
+      const got = await fetch(`http://127.0.0.1:${addr.port}/api/get?key=web%3Ak1`).then((r) => r.json());
+      console.log('\n[4] embedded http web playground smoke check:');
+      console.log('  endpoint:', `http://127.0.0.1:${addr.port}/`);
+      console.log('  api get response:', JSON.stringify(got));
+    } finally {
+      await web.close();
+    }
+  });
+}
+
+
 const PRESETS = {
   '1': ['lsm skiplist, sstable flush & wal crash recovery', runStorageAndCrashDemo],
-  '2': ['mvcc snapshot isolation, transactions & secondary index', runMvccAndIndexDemo]
+  '2': ['mvcc snapshot isolation, transactions & secondary index', runMvccAndIndexDemo],
+  '3': ['leveled compaction & crc backup/restore bundle', runBackupAndCompactDemo],
+  '4': ['http web playground api smoke check', runHttpSmokeDemo]
 };
 
 async function main() {
@@ -79,7 +125,40 @@ async function main() {
     for (const k of Object.keys(PRESETS)) await PRESETS[k][1]();
     return;
   }
+
+  const rl = readline.createInterface({ input, output });
+  const iter = rl[Symbol.asyncIterator]();
+  const ask = async (label) => {
+    output.write(label);
+    const step = await iter.next();
+    return step.done ? null : step.value;
+  };
+
   console.log(`vaultkv v${VERSION} interactive demo`);
+  try {
+    while (true) {
+      console.log('\n--- menu ---');
+      for (const [key, [label]] of Object.entries(PRESETS)) {
+        console.log(`  ${key}) ${label}`);
+      }
+      console.log('  5) run all demos');
+      console.log('  q) quit');
+
+      const rawChoice = await ask('\npick an option: ');
+      if (rawChoice === null) break;
+      const choice = rawChoice.trim().toLowerCase();
+      if (choice === 'q' || choice === '0' || choice === 'exit') break;
+      if (choice === '5') {
+        for (const k of Object.keys(PRESETS)) await PRESETS[k][1]();
+      } else if (PRESETS[choice]) {
+        await PRESETS[choice][1]();
+      } else {
+        console.log('unknown option');
+      }
+    }
+  } finally {
+    rl.close();
+  }
 }
 
 main();
