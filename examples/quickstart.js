@@ -13,6 +13,7 @@ try {
   idx.putDocument('svc:auth', { env: 'prod', port: 8443 });
   console.log('Prod services:', idx.find('env', { eq: 'prod' }));
   console.log('Store stats:', db.stats());
+  console.log('Stats:', JSON.stringify(db.stats().metrics.counts));
   db.close();
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

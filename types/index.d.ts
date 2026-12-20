@@ -137,3 +137,24 @@ export function verifyDirectory(dir: string): VerifyReport;
 export function runDemo(): Promise<number>;
 export function runBench(ops?: number): { ops: number; writeOpsSec: number; readOpsSec: number };
 export function runCli(argv?: string[]): Promise<number>;
+
+
+export class MetricsCollector {
+  constructor(maxSamples?: number);
+  record(opName: string, durationMs?: number): void;
+  reset(): void;
+  snapshot(): { counts: Record<string, number>; latency: Record<string, number> };
+}
+
+export class TokenBucket {
+  constructor(opts?: { capacity?: number; refillPerSec?: number; nowMs?: number });
+  tryConsume(cost?: number, nowMs?: number): boolean;
+  stats(): Record<string, number>;
+}
+
+export function exportBundle(store: VaultStore, outPath: string): { outPath: string; count: number; bytes: number; checksum: number };
+export function restoreBundle(bundlePath: string, store: VaultStore): { restored: number; seq?: number };
+export function createPlaygroundServer(store: VaultStore, opts?: { version?: string; maxBodyBytes?: number }): {
+  listen(port?: number, host?: string): Promise<{ address: string; port: number }>;
+  close(): Promise<void>;
+};
