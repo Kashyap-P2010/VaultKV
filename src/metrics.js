@@ -38,6 +38,8 @@ export class MetricsCollector {
       counts: { ...this.counts },
       latency: {
         samples: sorted.length,
+        minMs: sorted.length ? sorted[0] : 0,
+        maxMs: sorted.length ? sorted[sorted.length - 1] : 0,
         avgMs: sorted.length ? Math.round((total / sorted.length) * 100) / 100 : 0,
         p50Ms: percentile(sorted, 50),
         p95Ms: percentile(sorted, 95),

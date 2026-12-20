@@ -28,6 +28,11 @@ export class TokenBucket {
     return false;
   }
 
+  reset() {
+    this.tokens = this.capacity;
+    this.throttledCount = 0;
+  }
+
   stats() {
     return {
       capacity: this.capacity,

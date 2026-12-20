@@ -1,14 +1,16 @@
 {
   "name": "vaultkv",
-  "version": "0.9.9-pre",
-  "description": "Zero-dependency embedded LSM-tree storage engine, TCP server/client, and CLI/REPL",
+  "version": "0.9.9",
+  "description": "Zero-dependency embedded LSM-tree storage engine, TCP server, HTTP playground, and CLI/REPL",
   "type": "module",
   "main": "./src/store.js",
   "scripts": {
     "test": "node --test",
-    "demo": "node bin/vaultkv.js demo",
+    "demo": "node demo.mjs",
+    "web": "node bin/vaultkv.js web",
     "repl": "node bin/vaultkv.js repl",
-    "bench": "node bin/vaultkv.js bench"
+    "bench": "node bin/vaultkv.js bench",
+    "verify": "node bin/vaultkv.js verify"
   },
   "license": "MIT",
   "bin": {
@@ -36,6 +38,7 @@
     "./engine": "./src/engine.js",
     "./server": "./src/server.js",
     "./client": "./src/client.js",
-    "./index": "./src/index.js"
+    "./index": "./src/index.js",
+    "./web": "./src/web/http_playground.js"
   }
 }

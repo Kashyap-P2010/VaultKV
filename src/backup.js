@@ -40,5 +40,5 @@ export function restoreBundle(bundlePath, store) {
     batch.put(row.key, Buffer.from(row.value, 'base64'));
   }
   if (batch.length > 0) store.commitBatch(batch);
-  return { restored: (parsed.items || []).length };
+  return { restored: (parsed.items || []).length, seq: store.engine.seq };
 }
